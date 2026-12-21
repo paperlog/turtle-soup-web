@@ -247,6 +247,96 @@ export default {
       return jsonResponse({ puzzleId: puzzle.id, truth: puzzle.truth }, 200, env, origin);
     }
 
+    // 解答判定エンドポイント
+    if (url.pathname === '/api/answer') {
+      const maxChars = Number(env.MAX_QUESTION_CHARS || '120');
+      const rateLimit = Number(env.RATE_LIMIT_PER_MIN || '20');
+      const dailyLimit = Number(env.DAILY_REQUEST_LIMIT || '4000');
+
+      let payload: {
+        gameId?: string;
+        puzzleId?: string;
+        answer?: string;
+        history?: HistoryItem[];
+      };
+      try {
+        payload = await request.json();
+      } catch {
+        return errorResponse('INVALID_INPUT', 'JSON の形式が不正です。', 400, env, origin);
+      }
+
+      const gameId = typeof payload.gameId === 'string' ? payload.gameId.trim() : '';
+      const puzzleId = typeof payload.puzzleId === 'string' ? payload.puzzleId.trim() : '';
+      const answer = typeof payload.answer === 'string' ? payload.answer.trim() : '';
+      const history = Array.isArray(payload.history) ? payload.history : [];
+
+      if (!gameId || !puzzleId || !answer) {
+        return errorResponse('INVALID_INPUT', '必須パラメータが不足しています。', 400, env, origin);
+      }
+      if (answer.length > maxChars) {
+        return errorResponse(
+          'INVALID_INPUT',
+          `解答は ${maxChars} 文字以内で入力してください。`,
+          400,
+          env,
+          origin
+        );
+      }
+
+      const puzzle = PUZZLE_SECRETS[puzzleId];
+      if (!puzzle) {
+        return errorResponse('NOT_FOUND', '指定された問題が見つかりません。', 404, env, origin);
+      }
+
+      const clientIp = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+      const rateOk = await checkRateLimit(env, `${clientIp}:${gameId}`, rateLimit);
+      if (!rateOk) {
+        return errorResponse(
+          'RATE_LIMITED',
+          'リクエストが多すぎます。1分ほど待ってから再試行してください。',
+          429,
+          env,
+          origin
+        );
+      }
+
+      const dailyOk = await checkDailyCircuit(env, dailyLimit);
+      if (!dailyOk) {
+        return errorResponse(
+          'CIRCUIT_OPEN',
+          '本日のAPI利用上限に達しました。明日以降にお試しください。',
+          503,
+          env,
+          origin
+        );
+      }
+
+      try {
+        const { similarity, feedback } = await evaluateAnswerSimilarity(
+          env,
+          puzzle.truth,
+          answer
+        );
+        const correct = similarity >= ANSWER_THRESHOLD;
+        const turn = history.length + 1;
+
+        return jsonResponse(
+          { correct, similarity, feedback, turn },
+          200,
+          env,
+          origin
+        );
+      } catch {
+        return errorResponse(
+          'UPSTREAM_ERROR',
+          '判定APIとの通信に失敗しました。時間をおいて再試行してください。',
+          502,
+          env,
+          origin
+        );
+      }
+    }
+
     // 判定エンドポイント
     if (url.pathname !== '/api/judge') {
       return errorResponse('NOT_FOUND', 'エンドポイントが存在しません。', 404, env, origin);
