@@ -65,6 +65,8 @@ async function checkRateLimit(env: Env, key: string, limit: number): Promise<boo
   return true;
 }
 
+const ANSWER_THRESHOLD = 0.78;
+
 async function evaluateAnswerSimilarity(
   env: Env,
   truth: string,
@@ -72,7 +74,7 @@ async function evaluateAnswerSimilarity(
 ): Promise<{ similarity: number; feedback: string }> {
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/decisions';
   const input = [
-    '以下の【真相】とプレイヤーの【解答】を比較し、核心となる理由や因果関係がほぼ一致しているか評価してください。',
+    '以下の【真相】とプレイヤーの【解答】を比較し、核心となる理由や因果関係が一致している度合いを評価してください。',
     `【真相】\n${truth}`,
     `【解答】\n${answer}`
   ].join('\n\n');
@@ -89,25 +91,35 @@ async function evaluateAnswerSimilarity(
       questions: {
         match: {
           type: 'noul',
-          instructions: 'プレイヤーの解答は真相の核心とほとんど一致していますか？'
+          instructions: 'プレイヤーの解答は真相の核心と一致していますか？（一致するほど高い値）'
         }
       }
     })
   });
 
+  const bodyText = await res.text();
   if (!res.ok) {
-    throw new Error(`Decisions API error: ${res.status}`);
+    throw new Error(`Decisions API error: ${res.status} ${bodyText}`);
   }
 
-  const data = (await res.json()) as {
-    answers?: Record<string, { noul?: number; confidence?: number }>;
+  const data = JSON.parse(bodyText) as {
+    answers?: Record<
+      string,
+      { noul?: number; probability?: number; confidence?: number; score?: number }
+    >;
   };
-  const raw = data.answers?.match?.noul ?? data.answers?.match?.confidence ?? 0;
-  const similarity = Math.max(0, Math.min(1, raw));
+
+  const match = data.answers?.match;
+  const rawScore =
+    match?.noul ?? match?.probability ?? match?.confidence ?? match?.score ?? 0;
+  const similarity = Number(Math.max(0, Math.min(1, rawScore)).toFixed(2));
 
   return {
     similarity,
-    feedback: similarity >= 0.78 ? '核心を捉えています。' : '核心の要素がまだ不足しています。'
+    feedback:
+      similarity >= ANSWER_THRESHOLD
+        ? '核心を捉えています。'
+        : '核心の要素がまだ不足しています。'
   };
 }
 
@@ -326,7 +338,8 @@ export default {
           env,
           origin
         );
-      } catch {
+      } catch (err) {
+        console.error('ANSWER_EVAL_ERROR:', err instanceof Error ? err.stack ?? err.message : String(err));
         return errorResponse(
           'UPSTREAM_ERROR',
           '判定APIとの通信に失敗しました。時間をおいて再試行してください。',
