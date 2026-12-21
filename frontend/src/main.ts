@@ -1,6 +1,8 @@
 import './style.css';
 import { PUZZLES } from './data/puzzles';
 import type {
+  AnswerRequest,
+  AnswerResponse,
   ApiErrorResponse,
   HistoryItem,
   JudgeRequest,
@@ -367,3 +369,8 @@ document.addEventListener('keydown', (e) => {
 
 initPuzzleOptions();
 startNewGame(PUZZLES[0].id);
+
+const btnAnswer = document.getElementById('btn-answer') as HTMLButtonElement | null;
+btnAnswer?.addEventListener('click', () => {
+  void handleAnswer();
+});
