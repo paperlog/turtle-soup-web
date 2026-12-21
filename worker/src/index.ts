@@ -65,6 +65,52 @@ async function checkRateLimit(env: Env, key: string, limit: number): Promise<boo
   return true;
 }
 
+async function evaluateAnswerSimilarity(
+  env: Env,
+  truth: string,
+  answer: string
+): Promise<{ similarity: number; feedback: string }> {
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/decisions';
+  const input = [
+    '以下の【真相】とプレイヤーの【解答】を比較し、核心となる理由や因果関係がほぼ一致しているか評価してください。',
+    `【真相】\n${truth}`,
+    `【解答】\n${answer}`
+  ].join('\n\n');
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': env.GEMINI_API_KEY
+    },
+    body: JSON.stringify({
+      model: 'gemini-decision-2',
+      input,
+      questions: {
+        match: {
+          type: 'noul',
+          instructions: 'プレイヤーの解答は真相の核心とほとんど一致していますか？'
+        }
+      }
+    })
+  });
+
+  if (!res.ok) {
+    throw new Error(`Decisions API error: ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    answers?: Record<string, { noul?: number; confidence?: number }>;
+  };
+  const raw = data.answers?.match?.noul ?? data.answers?.match?.confidence ?? 0;
+  const similarity = Math.max(0, Math.min(1, raw));
+
+  return {
+    similarity,
+    feedback: similarity >= 0.78 ? '核心を捉えています。' : '核心の要素がまだ不足しています。'
+  };
+}
+
 /** 日次サーキットブレーカ（月$10枠を超過しないための日次上限） */
 async function checkDailyCircuit(env: Env, limit: number): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10);

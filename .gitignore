@@ -2,6 +2,7 @@
 node_modules/
 frontend/node_modules/
 worker/node_modules/
+worker/src/questions.secret.json
 
 # Build outputs
 frontend/dist/

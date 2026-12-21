@@ -15,6 +15,56 @@ const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const MAX_QUESTIONS = 30;
 const MAX_CHARS = 120;
+const ANSWER_THRESHOLD = 0.78;
+
+async function handleAnswer(): Promise<void> {
+  if (state.submitting || state.finished) return;
+
+  const answer = el.questionInput.value.trim();
+  el.formError.textContent = '';
+
+  if (!answer) {
+    el.formError.textContent = '解答を入力してください。';
+    el.questionInput.focus();
+    return;
+  }
+
+  state.submitting = true;
+  updateStatusAndControls();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gameId: state.gameId,
+        puzzleId: state.puzzle.id,
+        answer,
+        history: state.history
+      } satisfies AnswerRequest)
+    });
+
+    const data = (await res.json()) as AnswerResponse | ApiErrorResponse;
+    if (!res.ok) {
+      throw new Error((data as ApiErrorResponse).error?.message ?? '解答判定に失敗しました。');
+    }
+
+    const result = data as AnswerResponse;
+    if (result.correct && result.similarity >= ANSWER_THRESHOLD) {
+      await openRevealModal(
+        `正解です（一致度 ${Math.round(result.similarity * 100)}%）。${result.feedback}`
+      );
+    } else {
+      el.formError.textContent =
+        `惜しいですが不正解です（一致度 ${Math.round(result.similarity * 100)}%）。質問を続けてください。`;
+    }
+  } catch (err) {
+    el.formError.textContent = err instanceof Error ? err.message : '解答送信に失敗しました。';
+  } finally {
+    state.submitting = false;
+    updateStatusAndControls();
+  }
+}
 
 interface GameState {
   gameId: string;

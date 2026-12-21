@@ -53,3 +53,17 @@ export interface RevealSuccessResponse {
   puzzleId: string;
   truth: string;
 }
+
+export interface AnswerRequest {
+  gameId: string;
+  puzzleId: string;
+  answer: string;
+  history: HistoryItem[];
+}
+
+export interface AnswerResponse {
+  correct: boolean;
+  similarity: number;
+  feedback: string;
+  turn: number;
+}
