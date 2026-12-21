@@ -1,0 +1,319 @@
+import './style.css';
+import { PUZZLES } from './data/puzzles';
+import type {
+  ApiErrorResponse,
+  HistoryItem,
+  JudgeRequest,
+  JudgeSuccessResponse,
+  PuzzlePublic,
+  RevealSuccessResponse
+} from './types';
+
+// 環境変数 VITE_API_BASE があれば使用（例: https://turtle-soup-worker.xxx.workers.dev）
+// 未設定かつ開発時は同一オリジンのモックまたは /api を想定
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+const MAX_QUESTIONS = 30;
+const MAX_CHARS = 120;
+
+interface GameState {
+  gameId: string;
+  puzzle: PuzzlePublic;
+  history: HistoryItem[];
+  remainingQuestions: number;
+  finished: boolean;
+  submitting: boolean;
+}
+
+const el = {
+  rulesToggle: document.getElementById('btn-toggle-rules') as HTMLButtonElement,
+  rulesPanel: document.getElementById('rules-panel') as HTMLElement,
+  btnReveal: document.getElementById('btn-reveal') as HTMLButtonElement,
+  puzzleSelect: document.getElementById('puzzle-select') as HTMLSelectElement,
+  btnNewGame: document.getElementById('btn-new-game') as HTMLButtonElement,
+  puzzleDifficulty: document.getElementById('puzzle-difficulty') as HTMLElement,
+  puzzleStatus: document.getElementById('puzzle-status') as HTMLElement,
+  puzzleTitle: document.getElementById('puzzle-title') as HTMLElement,
+  puzzleStatement: document.getElementById('puzzle-statement') as HTMLElement,
+  questionForm: document.getElementById('question-form') as HTMLFormElement,
+  questionInput: document.getElementById('question-input') as HTMLTextAreaElement,
+  charCount: document.getElementById('char-count') as HTMLElement,
+  formError: document.getElementById('form-error') as HTMLElement,
+  btnSubmit: document.getElementById('btn-submit') as HTMLButtonElement,
+  latestResult: document.getElementById('latest-result') as HTMLElement,
+  latestVerdict: document.getElementById('latest-verdict') as HTMLElement,
+  latestConfidence: document.getElementById('latest-confidence') as HTMLElement,
+  historyCount: document.getElementById('history-count') as HTMLElement,
+  historyList: document.getElementById('history-list') as HTMLOListElement,
+  modal: document.getElementById('reveal-modal') as HTMLDialogElement,
+  modalSummary: document.getElementById('modal-summary') as HTMLElement,
+  modalTruth: document.getElementById('modal-truth') as HTMLElement,
+  modalNote: document.getElementById('modal-note') as HTMLElement,
+  btnCloseModal: document.getElementById('btn-close-modal') as HTMLButtonElement,
+  btnModalClose: document.getElementById('btn-modal-close') as HTMLButtonElement,
+  btnModalRestart: document.getElementById('btn-modal-restart') as HTMLButtonElement
+};
+
+let state: GameState;
+
+function createGameId(): string {
+  return crypto.randomUUID ? crypto.randomUUID() : `g-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function initPuzzleOptions(): void {
+  el.puzzleSelect.innerHTML = '';
+  for (const p of PUZZLES) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = `[${p.difficulty}] ${p.title}`;
+    el.puzzleSelect.appendChild(opt);
+  }
+}
+
+function startNewGame(puzzleId: string): void {
+  const puzzle = PUZZLES.find((p) => p.id === puzzleId) ?? PUZZLES[0];
+  state = {
+    gameId: createGameId(),
+    puzzle,
+    history: [],
+    remainingQuestions: MAX_QUESTIONS,
+    finished: false,
+    submitting: false
+  };
+  el.puzzleSelect.value = puzzle.id;
+  el.puzzleDifficulty.textContent = puzzle.difficulty;
+  el.puzzleTitle.textContent = puzzle.title;
+  el.puzzleStatement.textContent = puzzle.statement;
+  el.questionInput.value = '';
+  el.formError.textContent = '';
+  el.latestResult.hidden = true;
+  el.btnReveal.disabled = false;
+  updateCharCount();
+  updateStatusAndControls();
+  renderHistory();
+  el.questionInput.focus();
+}
+
+function updateCharCount(): void {
+  const len = el.questionInput.value.length;
+  el.charCount.textContent = `${len} / ${MAX_CHARS}`;
+}
+
+function updateStatusAndControls(): void {
+  el.puzzleStatus.textContent = state.finished
+    ? '終了'
+    : `残り ${state.remainingQuestions} 問`;
+  const disabled = state.submitting || state.finished || state.remainingQuestions <= 0;
+  el.btnSubmit.disabled = disabled;
+  el.questionInput.disabled = state.finished || state.remainingQuestions <= 0;
+  el.btnSubmit.textContent = state.submitting ? '判定中...' : '質問する';
+}
+
+function renderHistory(): void {
+  el.historyCount.textContent = `${state.history.length} 件`;
+  el.historyList.innerHTML = '';
+  if (state.history.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'history-empty';
+    empty.textContent = 'まだ質問はありません。';
+    el.historyList.appendChild(empty);
+    return;
+  }
+
+  // 新しい質問を上に表示してテンポ良く確認できるようにする
+  const reversed = [...state.history].reverse();
+  for (const item of reversed) {
+    const li = document.createElement('li');
+    li.className = 'history-item';
+
+    const top = document.createElement('div');
+    top.className = 'history-item-top';
+
+    const turn = document.createElement('span');
+    turn.className = 'history-turn';
+    turn.textContent = `Q${item.turn}`;
+
+    const badge = document.createElement('span');
+    badge.className = `verdict-badge verdict-${item.verdict}`;
+    badge.textContent = `${item.verdict} (${Math.round(item.confidence * 100)}%)`;
+
+    top.append(turn, badge);
+
+    const q = document.createElement('p');
+    q.className = 'history-question';
+    q.textContent = item.question;
+
+    li.append(top, q);
+    el.historyList.appendChild(li);
+  }
+}
+
+async function mockJudge(req: JudgeRequest): Promise<JudgeSuccessResponse> {
+  await new Promise((r) => setTimeout(r, 250));
+  const q = req.question;
+  let verdict: JudgeSuccessResponse['verdict'] = 'わからない';
+  if (q.includes('男') || q.includes('スープ') || q.includes('エレベーター')) {
+    verdict = 'はい';
+  } else if (q.includes('宇宙') || q.includes('天気')) {
+    verdict = '関係ない';
+  }
+  const turn = req.history.length + 1;
+  return {
+    verdict,
+    confidence: 0.78,
+    remainingQuestions: Math.max(0, MAX_QUESTIONS - turn),
+    turn
+  };
+}
+
+async function requestJudge(payload: JudgeRequest): Promise<JudgeSuccessResponse> {
+  if (USE_MOCK) return mockJudge(payload);
+
+  const res = await fetch(`${API_BASE}/api/judge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  const data = (await res.json()) as JudgeSuccessResponse | ApiErrorResponse;
+  if (!res.ok) {
+    const err = (data as ApiErrorResponse)?.error;
+    throw new Error(err?.message ?? `通信エラーが発生しました (${res.status})`);
+  }
+  return data as JudgeSuccessResponse;
+}
+
+async function requestReveal(puzzleId: string): Promise<string> {
+  if (USE_MOCK) {
+    return '【モック真相】ローカル検証モードのため、Workers側の真相テキストはここに表示されます。';
+  }
+  const res = await fetch(`${API_BASE}/api/reveal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ puzzleId, gameId: state.gameId })
+  });
+  const data = (await res.json()) as RevealSuccessResponse | ApiErrorResponse;
+  if (!res.ok) {
+    const err = (data as ApiErrorResponse)?.error;
+    throw new Error(err?.message ?? '真相の取得に失敗しました。');
+  }
+  return (data as RevealSuccessResponse).truth;
+}
+
+async function handleSubmit(e: Event): Promise<void> {
+  e.preventDefault();
+  if (state.submitting || state.finished) return;
+
+  const question = el.questionInput.value.trim();
+  el.formError.textContent = '';
+
+  if (!question) {
+    el.formError.textContent = '質問を入力してください。';
+    el.questionInput.focus();
+    return;
+  }
+  if (question.length > MAX_CHARS) {
+    el.formError.textContent = `質問は ${MAX_CHARS} 文字以内で入力してください。`;
+    return;
+  }
+
+  state.submitting = true;
+  updateStatusAndControls();
+
+  try {
+    const result = await requestJudge({
+      gameId: state.gameId,
+      puzzleId: state.puzzle.id,
+      question,
+      history: state.history
+    });
+
+    const item: HistoryItem = {
+      turn: result.turn,
+      question,
+      verdict: result.verdict,
+      confidence: result.confidence
+    };
+    state.history.push(item);
+    state.remainingQuestions = result.remainingQuestions;
+
+    el.latestResult.hidden = false;
+    el.latestVerdict.className = `verdict-badge verdict-${result.verdict}`;
+    el.latestVerdict.textContent = result.verdict;
+    el.latestConfidence.textContent = `確信度 ${Math.round(result.confidence * 100)}% / Q${result.turn}`;
+
+    el.questionInput.value = '';
+    updateCharCount();
+    renderHistory();
+
+    if (state.remainingQuestions <= 0) {
+      await openRevealModal('質問回数の上限（30問）に達しました。');
+    } else {
+      el.questionInput.focus();
+    }
+  } catch (err) {
+    el.formError.textContent = err instanceof Error ? err.message : '送信に失敗しました。';
+  } finally {
+    state.submitting = false;
+    updateStatusAndControls();
+  }
+}
+
+async function openRevealModal(reason: string): Promise<void> {
+  state.finished = true;
+  updateStatusAndControls();
+  el.modalSummary.textContent = `${reason}（質問数: ${state.history.length}問）`;
+  el.modalTruth.textContent = '読み込み中...';
+  el.modalNote.hidden = true;
+  if (!el.modal.open) el.modal.showModal();
+
+  try {
+    const truth = await requestReveal(state.puzzle.id);
+    el.modalTruth.textContent = truth;
+  } catch (err) {
+    el.modalTruth.textContent = '真相を取得できませんでした。';
+    el.modalNote.textContent = err instanceof Error ? err.message : '';
+    el.modalNote.hidden = false;
+  }
+}
+
+// Event bindings
+el.rulesToggle.addEventListener('click', () => {
+  const expanded = el.rulesToggle.getAttribute('aria-expanded') === 'true';
+  el.rulesToggle.setAttribute('aria-expanded', String(!expanded));
+  el.rulesPanel.hidden = expanded;
+});
+
+el.puzzleSelect.addEventListener('change', () => startNewGame(el.puzzleSelect.value));
+el.btnNewGame.addEventListener('click', () => startNewGame(el.puzzleSelect.value));
+el.questionInput.addEventListener('input', updateCharCount);
+el.questionForm.addEventListener('submit', (e) => { void handleSubmit(e); });
+
+el.questionInput.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    void handleSubmit(e);
+  }
+});
+
+el.btnReveal.addEventListener('click', () => {
+  void openRevealModal('プレイヤーの操作で真相を開示しました。');
+});
+
+const closeModal = () => el.modal.close();
+el.btnCloseModal.addEventListener('click', closeModal);
+el.btnModalClose.addEventListener('click', closeModal);
+el.btnModalRestart.addEventListener('click', () => {
+  el.modal.close();
+  startNewGame(el.puzzleSelect.value);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !el.rulesPanel.hidden && !el.modal.open) {
+    el.rulesPanel.hidden = true;
+    el.rulesToggle.setAttribute('aria-expanded', 'false');
+  }
+});
+
+initPuzzleOptions();
+startNewGame(PUZZLES[0].id);

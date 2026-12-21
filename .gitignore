@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+worker/node_modules/
+
+# Build outputs
+frontend/dist/
+worker/dist/
+
+# Wrangler / Cloudflare local state
+.wrangler/
+worker/.wrangler/
+.dev.vars
+worker/.dev.vars
+
+# Environment files
+.env
+.env.*
+!.env.example
+frontend/.env.local
+frontend/.env.*.local
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+*~
+\#*\#
+.#*

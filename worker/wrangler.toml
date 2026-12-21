@@ -1,0 +1,17 @@
+name = "turtle-soup-judge-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# GitHub Pages の本番 Origin を指定（末尾スラッシュなし）
+ALLOWED_ORIGIN = "https://paperlog.github.io"
+MAX_QUESTION_CHARS = "120"
+MAX_QUESTIONS_PER_GAME = "30"
+RATE_LIMIT_PER_MIN = "20"
+DAILY_REQUEST_LIMIT = "4000"
+RELEVANCE_THRESHOLD = "0.35"
+
+# 任意: レート制限・日次サーキットブレーカを厳密に永続化する場合は KV をバインド
+# [[kv_namespaces]]
+# binding = "USAGE_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
