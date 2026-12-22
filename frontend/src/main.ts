@@ -460,12 +460,6 @@ async function openRevealModal(reason: string): Promise<void> {
   }
 }
 
-el.rulesToggle.addEventListener('click', () => {
-  const expanded = el.rulesToggle.getAttribute('aria-expanded') === 'true';
-  el.rulesToggle.setAttribute('aria-expanded', String(!expanded));
-  el.rulesPanel.hidden = expanded;
-});
-
 el.puzzleSelect.addEventListener('change', () => startNewGame(el.puzzleSelect.value));
 el.btnNewGame.addEventListener('click', () => startNewGame(el.puzzleSelect.value));
 el.questionInput.addEventListener('input', updateCharCount);
@@ -494,8 +488,7 @@ el.btnModalRestart.addEventListener('click', () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !el.rulesPanel.hidden && !el.modal.open) {
-    el.rulesPanel.hidden = true;
-    el.rulesToggle.setAttribute('aria-expanded', 'false');
+    setRulesOpen(false);
   }
 });
 
