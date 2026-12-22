@@ -16,7 +16,13 @@
           <span class="site-badge">YES / NO 判定</span>
         </div>
         <nav aria-label="補助メニュー" class="header-nav">
-          <button type="button" id="btn-toggle-rules" class="btn-ghost" aria-expanded="false" aria-controls="rules-panel">
+          <button
+            type="button"
+            id="btn-toggle-rules"
+            class="btn-ghost"
+            aria-expanded="true"
+            aria-controls="rules-panel"
+          >
             ルール
           </button>
           <button type="button" id="btn-reveal" class="btn-ghost btn-danger-ghost" disabled>
@@ -27,16 +33,26 @@
     </header>
 
     <main id="main-content" class="app-shell">
-      <!-- 問題選択・ルール領域 -->
-      <section id="rules-panel" class="panel rules-panel" hidden aria-label="ルール説明">
-        <h2 class="panel-title">ルール</h2>
-        <ul class="rules-list">
+
+      <section id="rules-panel" class="rules-panel" aria-label="ルール">
+	<div class="rules-header">
+          <h2 class="rules-title">ルール</h2>
+          <button type="button" id="btn-close-rules" class="btn-ghost" aria-label="ルールを閉じる">
+          閉じる
+          </button>
+	</div>
+	<ul class="rules-list">
           <li>出題文を読み、「はい／いいえ」で答えられる質問を入力してください。</li>
-          <li>判定は関連度を足切りした上で、<strong>はい / おそらくはい / わからない / おそらくいいえ / いいえ / 関係ない</strong> の6区分で返ります。</li>
+          <li>判定は関連度を足切りした上で、<strong>はい／おそらくはい／わからない／おそらくいいえ／いいえ／関係ない</strong> の6区分で返ります。</li>
           <li>1ゲームあたり最大 <strong>30問</strong>・1回の質問は <strong>120文字</strong> までです。</li>
-          <li>キーボード操作: <code>Ctrl + Enter</code>（Macは <code>⌘ + Enter</code>）で送信、<code>Esc</code> でモーダルやルールを閉じます。</li>
-        </ul>
+          <li>
+            <strong>利用枠・解答の消費</strong>：質問は毎回、月間無料枠（ログイン30回／未ログイン15回）または追加回答券を1消費します。<strong>解答は問題ごとに初回のみ無料</strong>（リロード後も初回枠は1回限り）で、2回目以降は消費します。
+          </li>
+          <li>キーボード操作：<strong>Ctrl + Enter</strong>（Macは <strong>⌘ + Enter</strong>）で送信、<strong>Esc</strong> でモーダルやルールを閉じます。</li>
+	</ul>
       </section>
+    
+      <!-- 問題選択・ルール領域 -->
 
       <div class="workspace">
         <!-- 左ペイン: 問題選択・出題文・質問フォーム -->
