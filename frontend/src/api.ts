@@ -39,6 +39,7 @@ export async function fetchQuota(): Promise<QuotaInfo> {
   const res = await fetch(`${API_BASE}/api/quota`, {
     method: 'GET',
     credentials: 'include',
+    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`QUOTA_FETCH_FAILED:${res.status}`);
