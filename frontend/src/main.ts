@@ -116,11 +116,16 @@ function renderQuotaBar(): void {
   });
 }
 
-async function refreshQuota(): Promise<void> {
+async function refreshQuota(retries = 0, delayMs = 1500): Promise<void> {
   if (USE_MOCK) return;
   try {
     currentQuota = await fetchQuota();
     renderQuotaBar();
+    for (let i = 0; i < retries; i++) {
+      await new Promise((r) => setTimeout(r, delayMs));
+      currentQuota = await fetchQuota();
+      renderQuotaBar();
+    }
   } catch (err) {
     console.error('Failed to fetch quota:', err);
   }
@@ -136,19 +141,22 @@ function handleQuotaError(err: unknown): boolean {
   return true;
 }
 
-function consumeCheckoutQueryBanner(): void {
+function consumeCheckoutQueryBanner(): boolean {
   const url = new URL(window.location.href);
   const checkout = url.searchParams.get('checkout');
-  if (!checkout) return;
+  if (!checkout) return false;
 
+  let isSuccess = false;
   if (checkout === 'success') {
     el.formError.textContent = '決済が完了しました。クレジット反映を確認しています...';
+    isSuccess = true;
   } else if (checkout === 'cancel') {
     el.formError.textContent = '決済はキャンセルされました。';
   }
 
   url.searchParams.delete('checkout');
   window.history.replaceState({}, '', url.toString());
+  return isSuccess;
 }
 
 async function handleAnswer(): Promise<void> {
@@ -461,12 +469,17 @@ document.addEventListener('keydown', (e) => {
 
 initPuzzleOptions();
 startNewGame(PUZZLES[0].id);
-consumeCheckoutQueryBanner();
+const hadCheckoutSuccess = consumeCheckoutQueryBanner();
 renderQuotaBar();
 void (async () => {
-  await refreshQuota();
-  if (el.formError.textContent.includes('クレジット反映を確認しています')) {
-    el.formError.textContent = '決済が完了しました。残枠を更新しました。';
+  const beforeExtra = (currentQuota as QuotaInfo | null)?.extraCredits ?? 0;
+  await refreshQuota(hadCheckoutSuccess ? 2 : 0, 2000);
+  if (hadCheckoutSuccess) {
+    const afterExtra = (currentQuota as QuotaInfo | null)?.extraCredits ?? 0;
+    el.formError.textContent =
+      afterExtra > beforeExtra
+        ? `決済完了を確認しました（追加回答券 +${afterExtra - beforeExtra}枚）。`
+        : '決済完了後の残枠を確認しました。反映されない場合は数秒後に更新してください。';
   }
 })();
 
