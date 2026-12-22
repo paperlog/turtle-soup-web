@@ -143,8 +143,19 @@ function handleQuotaError(err: unknown): boolean {
 }
 
 function setRulesOpen(open: boolean): void {
-  el.rulesPanel.hidden = !open;
-  el.rulesToggle.setAttribute('aria-expanded', String(open));
+  if (!el.rulesPanel) return;
+
+  if (open) {
+    el.rulesPanel.removeAttribute('hidden');
+    el.rulesPanel.hidden = false;
+    el.rulesPanel.classList.add('is-open');
+  } else {
+    el.rulesPanel.hidden = true;
+    el.rulesPanel.setAttribute('hidden', '');
+    el.rulesPanel.classList.remove('is-open');
+  }
+
+  el.rulesToggle?.setAttribute('aria-expanded', String(open));
 }
 
 el.rulesToggle.addEventListener('click', () => {

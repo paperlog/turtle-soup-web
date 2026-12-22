@@ -159,7 +159,11 @@ body {
 }
 
 .rules-panel[hidden] {
-  display: none;
+  display: none !important;
+}
+
+.rules-panel.is-open {
+    display: block;
 }
 
 /* Layout */
