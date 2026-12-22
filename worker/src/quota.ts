@@ -22,111 +22,103 @@ export function getJstYearMonth(now = new Date()): string {
 export async function consumePuzzleQuota(
   env: QuotaEnv,
   params: {
+    principalKey: string;
+    userId: string | null;
     gameId: string;
     puzzleId: string;
-    userId: string | null;
-    clientIp: string;
+    yearMonth: string;
+    monthlyLimit: number;
+    turn: number; // 1回目=1, 2回目以降=2以上
   }
 ): Promise<ConsumeResult> {
-  const db = env.DB;
-  const yearMonth = getJstYearMonth();
-  const nowIso = new Date().toISOString();
+  const now = new Date().toISOString();
 
-  const isAuthenticated = params.userId !== null;
-  const principalKey = isAuthenticated
-    ? `user:${params.userId}`
-    : `anon:${await sha256Hex(`${yearMonth}:${env.ANON_SALT}:${params.clientIp}`)}`;
-  const monthlyLimit = isAuthenticated ? FREE_QUOTA_AUTH : FREE_QUOTA_ANON;
-
-  const existing = await db
-    .prepare('SELECT source FROM puzzle_consumptions WHERE game_id = ?')
-    .bind(params.gameId)
-    .first<{ source: 'free' | 'credit' }>();
-
-  if (existing) {
-    const usage = await db
+  // 1回目は無料枠・追加回答券ともに消費しない
+  if (params.turn <= 1) {
+    const row = await env.DB
       .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
-      .bind(principalKey, yearMonth)
+      .bind(params.principalKey, params.yearMonth)
       .first<{ free_used: number }>();
-    const extraCredits = isAuthenticated ? await getExtraCredits(db, params.userId!) : 0;
+    const freeUsed = row?.free_used ?? 0;
+    const extraCredits = params.userId ? await getUserExtraCredits(env, params.userId) : 0;
     return {
       ok: true,
       source: 'already_consumed',
-      remainingFree: Math.max(0, monthlyLimit - (usage?.free_used ?? 0)),
+      remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
       extraCredits,
     };
   }
 
-  await db
+  // 2回目以降：月間無料枠を優先消費
+  await env.DB
     .prepare(
       `INSERT INTO monthly_usage (principal_key, year_month, free_used, updated_at)
        VALUES (?, ?, 0, ?)
        ON CONFLICT(principal_key, year_month) DO NOTHING`
     )
-    .bind(principalKey, yearMonth, nowIso)
+    .bind(params.principalKey, params.yearMonth, now)
     .run();
 
-  const freeInc = await db
+  const freeUpdated = await env.DB
     .prepare(
       `UPDATE monthly_usage
        SET free_used = free_used + 1, updated_at = ?
        WHERE principal_key = ? AND year_month = ? AND free_used < ?`
     )
-    .bind(nowIso, principalKey, yearMonth, monthlyLimit)
+    .bind(now, params.principalKey, params.yearMonth, params.monthlyLimit)
     .run();
 
-  if ((freeInc.meta.changes ?? 0) > 0) {
-    await db
-      .prepare(
-        `INSERT OR IGNORE INTO puzzle_consumptions
-         (game_id, principal_key, user_id, puzzle_id, source, year_month, created_at)
-         VALUES (?, ?, ?, ?, 'free', ?, ?)`
-      )
-      .bind(params.gameId, principalKey, params.userId, params.puzzleId, yearMonth, nowIso)
-      .run();
-
-    const usage = await db
+  if ((freeUpdated.meta?.changes ?? 0) > 0) {
+    const row = await env.DB
       .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
-      .bind(principalKey, yearMonth)
+      .bind(params.principalKey, params.yearMonth)
       .first<{ free_used: number }>();
-    const extraCredits = isAuthenticated ? await getExtraCredits(db, params.userId!) : 0;
-
+    const extraCredits = params.userId ? await getUserExtraCredits(env, params.userId) : 0;
     return {
       ok: true,
       source: 'free',
-      remainingFree: Math.max(0, monthlyLimit - (usage?.free_used ?? monthlyLimit)),
+      remainingFree: Math.max(0, params.monthlyLimit - (row?.free_used ?? 0)),
       extraCredits,
     };
   }
 
-  if (!isAuthenticated) {
-    return { ok: false, reason: 'LOGIN_REQUIRED', remainingFree: 0, extraCredits: 0 };
-  }
-
-  const creditDec = await db
-    .prepare(
-      `UPDATE users
-       SET extra_credits = extra_credits - 1, updated_at = ?
-       WHERE id = ? AND extra_credits > 0`
-    )
-    .bind(nowIso, params.userId)
-    .run();
-
-  if ((creditDec.meta.changes ?? 0) > 0) {
-    await db
+  // 無料枠上限後はログインユーザーの追加回答券を1消費
+  if (params.userId) {
+    const creditUpdated = await env.DB
       .prepare(
-        `INSERT OR IGNORE INTO puzzle_consumptions
-         (game_id, principal_key, user_id, puzzle_id, source, year_month, created_at)
-         VALUES (?, ?, ?, ?, 'credit', ?, ?)`
+        `UPDATE users
+         SET extra_credits = extra_credits - 1, updated_at = ?
+         WHERE id = ? AND extra_credits > 0`
       )
-      .bind(params.gameId, principalKey, params.userId, params.puzzleId, yearMonth, nowIso)
+      .bind(now, params.userId)
       .run();
 
-    const extraCredits = await getExtraCredits(db, params.userId!);
-    return { ok: true, source: 'credit', remainingFree: 0, extraCredits };
+    if ((creditUpdated.meta?.changes ?? 0) > 0) {
+      const row = await env.DB
+        .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
+        .bind(params.principalKey, params.yearMonth)
+        .first<{ free_used: number }>();
+      const extraCredits = await getUserExtraCredits(env, params.userId);
+      return {
+        ok: true,
+        source: 'credit',
+        remainingFree: Math.max(0, params.monthlyLimit - (row?.free_used ?? params.monthlyLimit)),
+        extraCredits,
+      };
+    }
   }
 
-  return { ok: false, reason: 'QUOTA_EXCEEDED', remainingFree: 0, extraCredits: 0 };
+  const row = await env.DB
+    .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
+    .bind(params.principalKey, params.yearMonth)
+    .first<{ free_used: number }>();
+  const extraCredits = params.userId ? await getUserExtraCredits(env, params.userId) : 0;
+  return {
+    ok: false,
+    code: params.userId ? 'CREDITS_EXHAUSTED' : 'LOGIN_REQUIRED',
+    remainingFree: Math.max(0, params.monthlyLimit - (row?.free_used ?? 0)),
+    extraCredits,
+  };
 }
 
 async function getExtraCredits(db: D1Database, userId: string): Promise<number> {
