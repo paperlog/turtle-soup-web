@@ -290,7 +290,7 @@ export default {
       const principalKey = user
         ? `user:${user.id}`
         : `anon:${await sha256Hex(`${yearMonth}:${env.ANON_SALT}:${clientIp}`)}`;
-      const monthlyLimit = user ? 10 : 5;
+      const monthlyLimit = user ? 30 : 15;
 
       const row = await env.DB
         .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
@@ -314,7 +314,7 @@ export default {
       );
     }
 
-    // 300円/30問 Checkout 開始
+    // 300円/500枚 Checkout 開始
     if (request.method === 'POST' && url.pathname === '/api/billing/checkout') {
       const checkoutRes = await handleCreateCheckout(request, env, user);
       const bodyText = await checkoutRes.text();
@@ -452,7 +452,6 @@ export default {
     }
 
     const maxChars = Number(env.MAX_QUESTION_CHARS || '120');
-    const maxQuestions = Number(env.MAX_QUESTIONS_PER_GAME || '30');
     const rateLimit = Number(env.RATE_LIMIT_PER_MIN || '20');
     const dailyLimit = Number(env.DAILY_REQUEST_LIMIT || '4000');
     const relevanceThreshold = Number(env.RELEVANCE_THRESHOLD || '0.35');
@@ -490,16 +489,6 @@ export default {
     const puzzle = PUZZLE_SECRETS[puzzleId];
     if (!puzzle) {
       return errorResponse('NOT_FOUND', '指定された問題が見つかりません。', 404, env, origin);
-    }
-
-    if (history.length >= maxQuestions) {
-      return errorResponse(
-        'LIMIT_REACHED',
-        `1ゲームの質問上限（${maxQuestions}問）に達しています。`,
-        429,
-        env,
-        origin
-      );
     }
 
     // IP / セッション単位レート制限
@@ -551,13 +540,11 @@ export default {
       );
       const { verdict, confidence } = mapScoresToVerdict(relevant, yes, relevanceThreshold);
       const turn = history.length + 1;
-      const remainingQuestions = Math.max(0, maxQuestions - turn);
-
       return jsonResponse(
-        { verdict, confidence, remainingQuestions, turn, quota },
-        200,
-        env,
-        origin
+        { verdict, confidence, turn, quota },
+  	200,
+  	env,
+  	origin
       );
     } catch {
       return errorResponse(

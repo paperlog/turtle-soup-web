@@ -9,7 +9,7 @@ export interface StripeEnv {
 }
 
 const PACK_AMOUNT_JPY = 300;
-const PACK_CREDITS = 50;
+const PACK_CREDITS = 500;
 const SIGNATURE_TOLERANCE_SEC = 300;
 
 interface StripeCustomerResponse {
@@ -117,7 +117,7 @@ export async function handleCreateCheckout(
   form.append('metadata[credits]', String(PACK_CREDITS));
   form.append('line_items[0][price_data][currency]', 'jpy');
   form.append('line_items[0][price_data][unit_amount]', String(PACK_AMOUNT_JPY));
-  form.append('line_items[0][price_data][product_data][name]', '50問パック（買い切り）');
+  form.append('line_items[0][price_data][product_data][name]', '500枚パック（買い切り）');
   form.append('line_items[0][quantity]', '1');
 
   const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {

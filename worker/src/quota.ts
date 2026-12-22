@@ -5,8 +5,8 @@ export interface QuotaEnv {
   ANON_SALT: string;
 }
 
-const FREE_QUOTA_ANON = 5;
-const FREE_QUOTA_AUTH = 10;
+const FREE_QUOTA_ANON = 15;
+const FREE_QUOTA_AUTH = 30;
 
 export type ConsumeResult =
   | { ok: true; source: 'free' | 'credit' | 'already_consumed'; remainingFree: number; extraCredits: number }
