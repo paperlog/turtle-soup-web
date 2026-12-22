@@ -56,6 +56,24 @@ function errorResponse(
   return jsonResponse({ error: { code, message }, ...extra }, status, env, origin);
 }
 
+async function resolveQuotaContext(
+  request: Request,
+  env: Env,
+  user: Awaited<ReturnType<typeof getSessionUser>>
+): Promise<{
+  yearMonth: string;
+  principalKey: string;
+  monthlyLimit: number;
+}> {
+  const yearMonth = getJstYearMonth();
+  const clientIp = request.headers.get('CF-Connecting-IP') ?? '0.0.0.0';
+  const principalKey = user
+    ? `user:${user.id}`
+    : `anon:${await sha256Hex(`${yearMonth}:${env.ANON_SALT}:${clientIp}`)}`;
+  const monthlyLimit = user ? 30 : 15;
+  return { yearMonth, principalKey, monthlyLimit };
+}
+
 /** 1分あたりの IP/セッション レート制限 */
 async function checkRateLimit(env: Env, key: string, limit: number): Promise<boolean> {
   const now = Date.now();
@@ -285,12 +303,7 @@ export default {
 
     // 現在のログイン状態と残枠
     if (request.method === 'GET' && url.pathname === '/api/quota') {
-      const yearMonth = getJstYearMonth();
-      const clientIp = request.headers.get('CF-Connecting-IP') ?? '0.0.0.0';
-      const principalKey = user
-        ? `user:${user.id}`
-        : `anon:${await sha256Hex(`${yearMonth}:${env.ANON_SALT}:${clientIp}`)}`;
-      const monthlyLimit = user ? 30 : 15;
+      const { yearMonth, principalKey, monthlyLimit } = await resolveQuotaContext(request, env, user);
 
       const row = await env.DB
         .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
@@ -394,11 +407,15 @@ export default {
         );
       }
 
+      const { yearMonth, principalKey, monthlyLimit } = await resolveQuotaContext(request, env, user);
       const quota = await consumePuzzleQuota(env, {
+        principalKey,
+        userId: user?.id ?? null,
         gameId,
         puzzleId,
-        userId: user?.id ?? null,
-        clientIp,
+        yearMonth,
+        monthlyLimit,
+        turn: 2,
       });
       if (!quota.ok) {
         const status = quota.reason === 'LOGIN_REQUIRED' ? 401 : 402;
@@ -504,11 +521,16 @@ export default {
       );
     }
 
+    const { yearMonth, principalKey, monthlyLimit } = await resolveQuotaContext(request, env, user);
+    const turn = history.length + 1;
     const quota = await consumePuzzleQuota(env, {
+      principalKey,
+      userId: user?.id ?? null,
       gameId,
       puzzleId,
-      userId: user?.id ?? null,
-      clientIp,
+      yearMonth,
+      monthlyLimit,
+      turn,
     });
     if (!quota.ok) {
       const status = quota.reason === 'LOGIN_REQUIRED' ? 401 : 402;
@@ -539,12 +561,11 @@ export default {
         question
       );
       const { verdict, confidence } = mapScoresToVerdict(relevant, yes, relevanceThreshold);
-      const turn = history.length + 1;
       return jsonResponse(
         { verdict, confidence, turn, quota },
-  	200,
-  	env,
-  	origin
+        200,
+        env,
+        origin
       );
     } catch {
       return errorResponse(

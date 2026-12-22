@@ -5,8 +5,8 @@ export interface QuotaEnv {
   ANON_SALT: string;
 }
 
-const FREE_QUOTA_ANON = 15;
-const FREE_QUOTA_AUTH = 30;
+export const FREE_QUOTA_ANON = 15;
+export const FREE_QUOTA_AUTH = 30;
 
 export type ConsumeResult =
   | { ok: true; source: 'free' | 'credit' | 'already_consumed'; remainingFree: number; extraCredits: number }
@@ -33,14 +33,19 @@ export async function consumePuzzleQuota(
 ): Promise<ConsumeResult> {
   const now = new Date().toISOString();
 
-  // 1回目は無料枠・追加回答券ともに消費しない
-  if (params.turn <= 1) {
+  const getFreeUsed = async (): Promise<number> => {
     const row = await env.DB
       .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
       .bind(params.principalKey, params.yearMonth)
       .first<{ free_used: number }>();
-    const freeUsed = row?.free_used ?? 0;
-    const extraCredits = params.userId ? await getUserExtraCredits(env, params.userId) : 0;
+    return row?.free_used ?? 0;
+  };
+
+  const extraCredits = params.userId ? await getExtraCredits(env.DB, params.userId) : 0;
+
+  // 1回目は無料枠・追加回答券ともに消費しない
+  if (params.turn <= 1) {
+    const freeUsed = await getFreeUsed();
     return {
       ok: true,
       source: 'already_consumed',
@@ -69,15 +74,11 @@ export async function consumePuzzleQuota(
     .run();
 
   if ((freeUpdated.meta?.changes ?? 0) > 0) {
-    const row = await env.DB
-      .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
-      .bind(params.principalKey, params.yearMonth)
-      .first<{ free_used: number }>();
-    const extraCredits = params.userId ? await getUserExtraCredits(env, params.userId) : 0;
+    const freeUsed = await getFreeUsed();
     return {
       ok: true,
       source: 'free',
-      remainingFree: Math.max(0, params.monthlyLimit - (row?.free_used ?? 0)),
+      remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
       extraCredits,
     };
   }
@@ -94,29 +95,22 @@ export async function consumePuzzleQuota(
       .run();
 
     if ((creditUpdated.meta?.changes ?? 0) > 0) {
-      const row = await env.DB
-        .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
-        .bind(params.principalKey, params.yearMonth)
-        .first<{ free_used: number }>();
-      const extraCredits = await getUserExtraCredits(env, params.userId);
+      const freeUsed = await getFreeUsed();
+      const nextCredits = await getExtraCredits(env.DB, params.userId);
       return {
         ok: true,
         source: 'credit',
-        remainingFree: Math.max(0, params.monthlyLimit - (row?.free_used ?? params.monthlyLimit)),
-        extraCredits,
+        remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
+        extraCredits: nextCredits,
       };
     }
   }
 
-  const row = await env.DB
-    .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
-    .bind(params.principalKey, params.yearMonth)
-    .first<{ free_used: number }>();
-  const extraCredits = params.userId ? await getUserExtraCredits(env, params.userId) : 0;
+  const freeUsed = await getFreeUsed();
   return {
     ok: false,
-    code: params.userId ? 'CREDITS_EXHAUSTED' : 'LOGIN_REQUIRED',
-    remainingFree: Math.max(0, params.monthlyLimit - (row?.free_used ?? 0)),
+    reason: params.userId ? 'QUOTA_EXCEEDED' : 'LOGIN_REQUIRED',
+    remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
     extraCredits,
   };
 }
