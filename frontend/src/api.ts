@@ -110,7 +110,6 @@ export function judgeQuestion(params: {
   return postGameApi<{
     verdict: string;
     confidence: number;
-    remainingQuestions: number;
     turn: number;
     quota?: { source: string; remainingFree: number; extraCredits: number };
   }>('/api/judge', params);

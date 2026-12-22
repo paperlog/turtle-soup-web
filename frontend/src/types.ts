@@ -31,7 +31,7 @@ export interface JudgeRequest {
 export interface JudgeSuccessResponse {
   verdict: Verdict;
   confidence: number;
-  remainingQuestions: number;
+  remainingQuestions?: number;
   turn: number;
 }
 

@@ -20,10 +20,8 @@ import type {
   RevealSuccessResponse,
 } from './types';
 
-// 環境変数 VITE_API_BASE があれば使用（例: https://turtle-soup-judge-proxy.yuu625581.workers.dev）
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
-const MAX_QUESTIONS = 30;
 const MAX_CHARS = 120;
 const ANSWER_THRESHOLD = 0.78;
 
@@ -31,7 +29,6 @@ interface GameState {
   gameId: string;
   puzzle: PuzzlePublic;
   history: HistoryItem[];
-  remainingQuestions: number;
   finished: boolean;
   submitting: boolean;
 }
@@ -94,8 +91,8 @@ function renderQuotaBar(): void {
 
   const statusText = currentQuota.authenticated
     ? `Googleログイン中 (${currentQuota.email ?? '認証済み'})`
-    : '未ログイン（月5問まで）';
-  const quotaText = `今月無料残枠: ${currentQuota.remainingFree}/${currentQuota.freeLimit} ｜ 追加クレジット: ${currentQuota.extraCredits}`;
+    : '未ログイン（月15枚まで）';
+  const quotaText = `今月無料回答券: ${currentQuota.remainingFree}/${currentQuota.freeLimit} ｜ 追加回答券: ${currentQuota.extraCredits}`;
 
   bar.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -236,7 +233,6 @@ function startNewGame(puzzleId: string): void {
     gameId: createGameId(),
     puzzle,
     history: [],
-    remainingQuestions: MAX_QUESTIONS,
     finished: false,
     submitting: false,
   };
@@ -260,12 +256,10 @@ function updateCharCount(): void {
 }
 
 function updateStatusAndControls(): void {
-  el.puzzleStatus.textContent = state.finished
-    ? '終了'
-    : `残り ${state.remainingQuestions} 問`;
-  const disabled = state.submitting || state.finished || state.remainingQuestions <= 0;
+  el.puzzleStatus.textContent = state.finished ? '終了' : '進行中';
+  const disabled = state.submitting || state.finished;
   el.btnSubmit.disabled = disabled;
-  el.questionInput.disabled = state.finished || state.remainingQuestions <= 0;
+  el.questionInput.disabled = state.finished;
   el.btnSubmit.textContent = state.submitting ? '判定中...' : '質問する';
 }
 
@@ -320,7 +314,7 @@ async function mockJudge(req: JudgeRequest): Promise<JudgeSuccessResponse> {
   return {
     verdict,
     confidence: 0.78,
-    remainingQuestions: Math.max(0, MAX_QUESTIONS - turn),
+    remainingQuestions: 0,
     turn,
   };
 }
@@ -384,7 +378,6 @@ async function handleSubmit(e: Event): Promise<void> {
       confidence: result.confidence,
     };
     state.history.push(item);
-    state.remainingQuestions = result.remainingQuestions;
 
     el.latestResult.hidden = false;
     el.latestVerdict.className = `verdict-badge verdict-${result.verdict}`;
@@ -399,11 +392,7 @@ async function handleSubmit(e: Event): Promise<void> {
       await refreshQuota();
     }
 
-    if (state.remainingQuestions <= 0) {
-      await openRevealModal('質問回数の上限（30問）に達しました。');
-    } else {
-      el.questionInput.focus();
-    }
+    el.questionInput.focus();
   } catch (err) {
     if (handleQuotaError(err)) return;
     el.formError.textContent = err instanceof Error ? err.message : '送信に失敗しました。';
@@ -431,7 +420,6 @@ async function openRevealModal(reason: string): Promise<void> {
   }
 }
 
-// Event bindings
 el.rulesToggle.addEventListener('click', () => {
   const expanded = el.rulesToggle.getAttribute('aria-expanded') === 'true';
   el.rulesToggle.setAttribute('aria-expanded', String(!expanded));

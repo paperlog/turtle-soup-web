@@ -13,10 +13,10 @@ export function openQuotaModal(params: {
     'position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;';
 
   const isLoginNeeded = params.reason === 'LOGIN_REQUIRED';
-  const title = isLoginNeeded ? '無料枠（月5問）に達しました' : '今月の利用枠に達しました';
+  const title = isLoginNeeded ? '無料回答券（月15枚）に達しました' : '今月の回答券がなくなりました';
   const description = isLoginNeeded
-    ? 'Googleログインすると無料枠が月10問に増えます（残りの買い切りクレジットも利用可能）。'
-    : `無料枠残数: ${params.remainingFree} / 追加クレジット残数: ${params.extraCredits}。300円で50問パックを購入できます。`;
+    ? 'Googleログインすると無料回答券が月30枚に増えます（追加回答券も利用可能）。'
+    : `無料回答券残数: ${params.remainingFree} / 追加回答券残数: ${params.extraCredits}。300円で500枚パックを購入できます。`;
 
   overlay.innerHTML = `
     <div style="background:#18181b;color:#f4f4f5;border:1px solid #3f3f46;border-radius:12px;max-width:420px;width:100%;padding:20px;box-sizing:border-box;">
@@ -27,7 +27,7 @@ export function openQuotaModal(params: {
         ${
           isLoginNeeded
             ? `<a href="${getGoogleLoginUrl()}" style="padding:8px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;">Googleでログイン</a>`
-            : `<button id="quota-buy-btn" type="button" style="padding:8px 14px;border-radius:8px;background:#16a34a;color:#fff;border:none;font-weight:600;cursor:pointer;">300円で50問購入</button>`
+            : `<button id="quota-buy-btn" type="button" style="padding:8px 14px;border-radius:8px;background:#16a34a;color:#fff;border:none;font-weight:600;cursor:pointer;">300円で500枚購入</button>`
         }
       </div>
     </div>
@@ -45,7 +45,7 @@ export function openQuotaModal(params: {
       window.location.href = url;
     } catch {
       btn.disabled = false;
-      btn.textContent = '300円で50問購入';
+      btn.textContent = '300円で500枚購入';
       alert('決済ページの開始に失敗しました。時間をおいて再試行してください。');
     }
   });
