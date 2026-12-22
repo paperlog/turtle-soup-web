@@ -34,6 +34,7 @@ interface GameState {
 }
 
 const el = {
+  btnCloseRules: document.getElementById('btn-close-rules') as HTMLButtonElement | null,
   rulesToggle: document.getElementById('btn-toggle-rules') as HTMLButtonElement,
   rulesPanel: document.getElementById('rules-panel') as HTMLElement,
   btnReveal: document.getElementById('btn-reveal') as HTMLButtonElement,
@@ -140,6 +141,26 @@ function handleQuotaError(err: unknown): boolean {
   });
   return true;
 }
+
+function setRulesOpen(open: boolean): void {
+  el.rulesPanel.hidden = !open;
+  el.rulesToggle.setAttribute('aria-expanded', String(open));
+}
+
+el.rulesToggle.addEventListener('click', () => {
+  const expanded = el.rulesToggle.getAttribute('aria-expanded') === 'true';
+  setRulesOpen(!expanded);
+});
+
+el.btnCloseRules?.addEventListener('click', () => {
+  setRulesOpen(false);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !el.rulesPanel.hidden && !el.modal.open) {
+    setRulesOpen(false);
+  }
+});
 
 function consumeCheckoutQueryBanner(): boolean {
   const url = new URL(window.location.href);
