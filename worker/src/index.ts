@@ -7,7 +7,14 @@ import {
 } from './auth';
 import { sha256Hex } from './crypto';
 import { PUZZLE_SECRETS } from './puzzles-secret';
-import { consumePuzzleQuota, getJstYearMonth, type QuotaEnv } from './quota';
+import {
+  consumeAnswerQuota,
+  consumePuzzleQuota,
+  FREE_QUOTA_ANON,
+  FREE_QUOTA_AUTH,
+  getJstYearMonth,
+  type QuotaEnv,
+} from './quota';
 import { handleCreateCheckout, handleStripeWebhook, type StripeEnv } from './stripe';
 import type { Env as BaseEnv, HistoryItem, Verdict } from './types';
 
@@ -25,7 +32,7 @@ function corsHeaders(env: Env, origin: string | null): HeadersInit {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Allow-Credentials': 'true',
-    'Vary': 'Origin'
+    'Vary': 'Origin',
   };
 }
 
@@ -70,7 +77,7 @@ async function resolveQuotaContext(
   const principalKey = user
     ? `user:${user.id}`
     : `anon:${await sha256Hex(`${yearMonth}:${env.ANON_SALT}:${clientIp}`)}`;
-  const monthlyLimit = user ? 30 : 15;
+  const monthlyLimit = user ? FREE_QUOTA_AUTH : FREE_QUOTA_ANON;
   return { yearMonth, principalKey, monthlyLimit };
 }
 
@@ -109,14 +116,14 @@ async function evaluateAnswerSimilarity(
   const input = [
     '以下の【真相】とプレイヤーの【解答】を比較し、核心となる理由や因果関係が一致している度合いを評価してください。',
     `【真相】\n${truth}`,
-    `【解答】\n${answer}`
+    `【解答】\n${answer}`,
   ].join('\n\n');
 
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-goog-api-key': env.GEMINI_API_KEY
+      'x-goog-api-key': env.GEMINI_API_KEY,
     },
     body: JSON.stringify({
       model: 'gemini-decision-2',
@@ -124,10 +131,10 @@ async function evaluateAnswerSimilarity(
       questions: {
         match: {
           type: 'noul',
-          instructions: 'プレイヤーの解答は真相の核心と一致していますか？（一致するほど高い値）'
-        }
-      }
-    })
+          instructions: 'プレイヤーの解答は真相の核心と一致していますか？（一致するほど高い値）',
+        },
+      },
+    }),
   });
 
   const bodyText = await res.text();
@@ -152,7 +159,7 @@ async function evaluateAnswerSimilarity(
     feedback:
       similarity >= ANSWER_THRESHOLD
         ? '核心を捉えています。'
-        : '核心の要素がまだ不足しています。'
+        : '核心の要素がまだ不足しています。',
   };
 }
 
@@ -213,7 +220,7 @@ async function callGeminiDecision(
     `【出題文】\n${puzzleStatement}`,
     `【真相】\n${puzzleTruth}`,
     recentHistory ? `【直近の履歴】\n${recentHistory}` : '',
-    `【質問】\n${question}`
+    `【質問】\n${question}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -224,7 +231,7 @@ async function callGeminiDecision(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-goog-api-key': env.GEMINI_API_KEY
+      'x-goog-api-key': env.GEMINI_API_KEY,
     },
     body: JSON.stringify({
       model: 'gemini-decision-2',
@@ -232,14 +239,14 @@ async function callGeminiDecision(
       questions: {
         relevant: {
           type: 'noul',
-          instructions: 'この質問は真相の解明に関係がありますか？（無関係・メタ質問・前提と無関係なら false）'
+          instructions: 'この質問は真相の解明に関係がありますか？（無関係・メタ質問・前提と無関係なら false）',
         },
         yes: {
           type: 'noul',
-          instructions: 'この質問に対する答えは真相に基づき「はい」ですか？'
-        }
-      }
-    })
+          instructions: 'この質問に対する答えは真相に基づき「はい」ですか？',
+        },
+      },
+    }),
   });
 
   if (!res.ok) {
@@ -256,7 +263,7 @@ async function callGeminiDecision(
 
   return {
     relevant: Math.max(0, Math.min(1, relevant)),
-    yes: Math.max(0, Math.min(1, yes))
+    yes: Math.max(0, Math.min(1, yes)),
   };
 }
 
@@ -354,7 +361,7 @@ export default {
       return jsonResponse({ puzzleId: puzzle.id, truth: puzzle.truth }, 200, env, origin);
     }
 
-    // 解答判定エンドポイント
+    // 解答判定エンドポイント（同一 principal_key × puzzle_id の初回のみ無料）
     if (url.pathname === '/api/answer') {
       const maxChars = Number(env.MAX_QUESTION_CHARS || '120');
       const rateLimit = Number(env.RATE_LIMIT_PER_MIN || '20');
@@ -408,14 +415,13 @@ export default {
       }
 
       const { yearMonth, principalKey, monthlyLimit } = await resolveQuotaContext(request, env, user);
-      const quota = await consumePuzzleQuota(env, {
+      const quota = await consumeAnswerQuota(env, {
         principalKey,
         userId: user?.id ?? null,
         gameId,
         puzzleId,
         yearMonth,
         monthlyLimit,
-        turn: 2,
       });
       if (!quota.ok) {
         const status = quota.reason === 'LOGIN_REQUIRED' ? 401 : 402;
@@ -463,7 +469,7 @@ export default {
       }
     }
 
-    // 判定エンドポイント
+    // 判定エンドポイント（質問は毎回クォータ消費）
     if (url.pathname !== '/api/judge') {
       return errorResponse('NOT_FOUND', 'エンドポイントが存在しません。', 404, env, origin);
     }
@@ -522,7 +528,6 @@ export default {
     }
 
     const { yearMonth, principalKey, monthlyLimit } = await resolveQuotaContext(request, env, user);
-    const turn = history.length + 1;
     const quota = await consumePuzzleQuota(env, {
       principalKey,
       userId: user?.id ?? null,
@@ -530,7 +535,6 @@ export default {
       puzzleId,
       yearMonth,
       monthlyLimit,
-      turn,
     });
     if (!quota.ok) {
       const status = quota.reason === 'LOGIN_REQUIRED' ? 401 : 402;
@@ -561,6 +565,7 @@ export default {
         question
       );
       const { verdict, confidence } = mapScoresToVerdict(relevant, yes, relevanceThreshold);
+      const turn = history.length + 1;
       return jsonResponse(
         { verdict, confidence, turn, quota },
         200,
@@ -576,5 +581,5 @@ export default {
         origin
       );
     }
-  }
+  },
 };

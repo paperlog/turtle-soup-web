@@ -8,8 +8,10 @@ export interface QuotaEnv {
 export const FREE_QUOTA_ANON = 15;
 export const FREE_QUOTA_AUTH = 30;
 
+export type ConsumeSource = 'free' | 'credit' | 'first_answer_free';
+
 export type ConsumeResult =
-  | { ok: true; source: 'free' | 'credit' | 'already_consumed'; remainingFree: number; extraCredits: number }
+  | { ok: true; source: ConsumeSource; remainingFree: number; extraCredits: number }
   | { ok: false; reason: 'LOGIN_REQUIRED' | 'QUOTA_EXCEEDED'; remainingFree: number; extraCredits: number };
 
 export function getJstYearMonth(now = new Date()): string {
@@ -19,42 +21,35 @@ export function getJstYearMonth(now = new Date()): string {
   return `${y}-${m}`;
 }
 
-export async function consumePuzzleQuota(
+async function getFreeUsed(db: D1Database, principalKey: string, yearMonth: string): Promise<number> {
+  const row = await db
+    .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
+    .bind(principalKey, yearMonth)
+    .first<{ free_used: number }>();
+  return row?.free_used ?? 0;
+}
+
+async function getExtraCredits(db: D1Database, userId: string): Promise<number> {
+  const row = await db
+    .prepare('SELECT extra_credits FROM users WHERE id = ?')
+    .bind(userId)
+    .first<{ extra_credits: number }>();
+  return row?.extra_credits ?? 0;
+}
+
+async function consumeMonthlyOrCredit(
   env: QuotaEnv,
   params: {
     principalKey: string;
     userId: string | null;
-    gameId: string;
-    puzzleId: string;
     yearMonth: string;
     monthlyLimit: number;
-    turn: number; // 1回目=1, 2回目以降=2以上
   }
 ): Promise<ConsumeResult> {
   const now = new Date().toISOString();
+  const initialCredits = params.userId ? await getExtraCredits(env.DB, params.userId) : 0;
 
-  const getFreeUsed = async (): Promise<number> => {
-    const row = await env.DB
-      .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
-      .bind(params.principalKey, params.yearMonth)
-      .first<{ free_used: number }>();
-    return row?.free_used ?? 0;
-  };
-
-  const extraCredits = params.userId ? await getExtraCredits(env.DB, params.userId) : 0;
-
-  // 1回目は無料枠・追加回答券ともに消費しない
-  if (params.turn <= 1) {
-    const freeUsed = await getFreeUsed();
-    return {
-      ok: true,
-      source: 'already_consumed',
-      remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
-      extraCredits,
-    };
-  }
-
-  // 2回目以降：月間無料枠を優先消費
+  // 月間無料枠行を確保
   await env.DB
     .prepare(
       `INSERT INTO monthly_usage (principal_key, year_month, free_used, updated_at)
@@ -64,6 +59,7 @@ export async function consumePuzzleQuota(
     .bind(params.principalKey, params.yearMonth, now)
     .run();
 
+  // 1. 月間無料枠を優先消費
   const freeUpdated = await env.DB
     .prepare(
       `UPDATE monthly_usage
@@ -74,16 +70,16 @@ export async function consumePuzzleQuota(
     .run();
 
   if ((freeUpdated.meta?.changes ?? 0) > 0) {
-    const freeUsed = await getFreeUsed();
+    const freeUsed = await getFreeUsed(env.DB, params.principalKey, params.yearMonth);
     return {
       ok: true,
       source: 'free',
       remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
-      extraCredits,
+      extraCredits: initialCredits,
     };
   }
 
-  // 無料枠上限後はログインユーザーの追加回答券を1消費
+  // 2. 無料枠上限後はログインユーザーの追加回答券を1消費
   if (params.userId) {
     const creditUpdated = await env.DB
       .prepare(
@@ -95,7 +91,7 @@ export async function consumePuzzleQuota(
       .run();
 
     if ((creditUpdated.meta?.changes ?? 0) > 0) {
-      const freeUsed = await getFreeUsed();
+      const freeUsed = await getFreeUsed(env.DB, params.principalKey, params.yearMonth);
       const nextCredits = await getExtraCredits(env.DB, params.userId);
       return {
         ok: true,
@@ -106,19 +102,62 @@ export async function consumePuzzleQuota(
     }
   }
 
-  const freeUsed = await getFreeUsed();
+  const freeUsed = await getFreeUsed(env.DB, params.principalKey, params.yearMonth);
   return {
     ok: false,
     reason: params.userId ? 'QUOTA_EXCEEDED' : 'LOGIN_REQUIRED',
     remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
-    extraCredits,
+    extraCredits: initialCredits,
   };
 }
 
-async function getExtraCredits(db: D1Database, userId: string): Promise<number> {
-  const row = await db
-    .prepare('SELECT extra_credits FROM users WHERE id = ?')
-    .bind(userId)
-    .first<{ extra_credits: number }>();
-  return row?.extra_credits ?? 0;
+/** 質問（/api/judge）用：毎回クォータを消費する */
+export async function consumePuzzleQuota(
+  env: QuotaEnv,
+  params: {
+    principalKey: string;
+    userId: string | null;
+    gameId: string;
+    puzzleId: string;
+    yearMonth: string;
+    monthlyLimit: number;
+  }
+): Promise<ConsumeResult> {
+  return consumeMonthlyOrCredit(env, params);
+}
+
+/** 解答（/api/answer）用：(principal_key, puzzle_id) ごとに初回のみ無料、2回目以降は消費する */
+export async function consumeAnswerQuota(
+  env: QuotaEnv,
+  params: {
+    principalKey: string;
+    userId: string | null;
+    gameId: string;
+    puzzleId: string;
+    yearMonth: string;
+    monthlyLimit: number;
+  }
+): Promise<ConsumeResult> {
+  const now = new Date().toISOString();
+
+  const inserted = await env.DB
+    .prepare(
+      `INSERT OR IGNORE INTO puzzle_first_free (principal_key, puzzle_id, used_at)
+       VALUES (?, ?, ?)`
+    )
+    .bind(params.principalKey, params.puzzleId, now)
+    .run();
+
+  if ((inserted.meta?.changes ?? 0) > 0) {
+    const freeUsed = await getFreeUsed(env.DB, params.principalKey, params.yearMonth);
+    const extraCredits = params.userId ? await getExtraCredits(env.DB, params.userId) : 0;
+    return {
+      ok: true,
+      source: 'first_answer_free',
+      remainingFree: Math.max(0, params.monthlyLimit - freeUsed),
+      extraCredits,
+    };
+  }
+
+  return consumeMonthlyOrCredit(env, params);
 }
