@@ -34,9 +34,9 @@ interface GameState {
 }
 
 const el = {
-  btnCloseRules: document.getElementById('btn-close-rules') as HTMLButtonElement | null,
   rulesToggle: document.getElementById('btn-toggle-rules') as HTMLButtonElement,
   rulesPanel: document.getElementById('rules-panel') as HTMLElement,
+  btnCloseRules: document.getElementById('btn-close-rules') as HTMLButtonElement | null,
   btnReveal: document.getElementById('btn-reveal') as HTMLButtonElement,
   puzzleSelect: document.getElementById('puzzle-select') as HTMLSelectElement,
   btnNewGame: document.getElementById('btn-new-game') as HTMLButtonElement,
