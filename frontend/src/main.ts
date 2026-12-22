@@ -1,72 +1,31 @@
 import './style.css';
+import {
+  fetchQuota,
+  getGoogleLoginUrl,
+  judgeQuestion,
+  logout,
+  QuotaError,
+  submitAnswer,
+  type QuotaInfo,
+} from './api';
+import { openQuotaModal } from './components/QuotaModal';
 import { PUZZLES } from './data/puzzles';
 import type {
-  AnswerRequest,
   AnswerResponse,
   ApiErrorResponse,
   HistoryItem,
   JudgeRequest,
   JudgeSuccessResponse,
   PuzzlePublic,
-  RevealSuccessResponse
+  RevealSuccessResponse,
 } from './types';
 
-// 環境変数 VITE_API_BASE があれば使用（例: https://turtle-soup-worker.xxx.workers.dev）
-// 未設定かつ開発時は同一オリジンのモックまたは /api を想定
+// 環境変数 VITE_API_BASE があれば使用（例: https://turtle-soup-judge-proxy.yuu625581.workers.dev）
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const MAX_QUESTIONS = 30;
 const MAX_CHARS = 120;
 const ANSWER_THRESHOLD = 0.78;
-
-async function handleAnswer(): Promise<void> {
-  if (state.submitting || state.finished) return;
-
-  const answer = el.questionInput.value.trim();
-  el.formError.textContent = '';
-
-  if (!answer) {
-    el.formError.textContent = '解答を入力してください。';
-    el.questionInput.focus();
-    return;
-  }
-
-  state.submitting = true;
-  updateStatusAndControls();
-
-  try {
-    const res = await fetch(`${API_BASE}/api/answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        gameId: state.gameId,
-        puzzleId: state.puzzle.id,
-        answer,
-        history: state.history
-      } satisfies AnswerRequest)
-    });
-
-    const data = (await res.json()) as AnswerResponse | ApiErrorResponse;
-    if (!res.ok) {
-      throw new Error((data as ApiErrorResponse).error?.message ?? '解答判定に失敗しました。');
-    }
-
-    const result = data as AnswerResponse;
-    if (result.correct && result.similarity >= ANSWER_THRESHOLD) {
-      await openRevealModal(
-        `正解です（一致度 ${Math.round(result.similarity * 100)}%）。${result.feedback}`
-      );
-    } else {
-      el.formError.textContent =
-        `惜しいですが不正解です（一致度 ${Math.round(result.similarity * 100)}%）。質問を続けてください。`;
-    }
-  } catch (err) {
-    el.formError.textContent = err instanceof Error ? err.message : '解答送信に失敗しました。';
-  } finally {
-    state.submitting = false;
-    updateStatusAndControls();
-  }
-}
 
 interface GameState {
   gameId: string;
@@ -103,13 +62,162 @@ const el = {
   modalNote: document.getElementById('modal-note') as HTMLElement,
   btnCloseModal: document.getElementById('btn-close-modal') as HTMLButtonElement,
   btnModalClose: document.getElementById('btn-modal-close') as HTMLButtonElement,
-  btnModalRestart: document.getElementById('btn-modal-restart') as HTMLButtonElement
+  btnModalRestart: document.getElementById('btn-modal-restart') as HTMLButtonElement,
 };
 
 let state: GameState;
+let currentQuota: QuotaInfo | null = null;
+let quotaBarEl: HTMLDivElement | null = null;
+
+function ensureQuotaBar(): HTMLDivElement {
+  if (quotaBarEl) return quotaBarEl;
+  const bar = document.createElement('div');
+  bar.id = 'quota-status-bar';
+  bar.style.cssText =
+    'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:8px 12px;margin:0 0 12px;border:1px solid #3f3f46;border-radius:8px;background:#18181b;color:#e4e4e7;font-size:13px;';
+  const anchor = el.puzzleSelect.closest('header, section, div') ?? document.body.firstElementChild;
+  if (anchor?.parentElement) {
+    anchor.parentElement.insertBefore(bar, anchor);
+  } else {
+    document.body.prepend(bar);
+  }
+  quotaBarEl = bar;
+  return bar;
+}
+
+function renderQuotaBar(): void {
+  const bar = ensureQuotaBar();
+  if (!currentQuota) {
+    bar.innerHTML = '<span>利用枠を確認中...</span>';
+    return;
+  }
+
+  const statusText = currentQuota.authenticated
+    ? `Googleログイン中 (${currentQuota.email ?? '認証済み'})`
+    : '未ログイン（月5問まで）';
+  const quotaText = `今月無料残枠: ${currentQuota.remainingFree}/${currentQuota.freeLimit} ｜ 追加クレジット: ${currentQuota.extraCredits}`;
+
+  bar.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <strong>${statusText}</strong>
+      <span>${quotaText}</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      ${
+        currentQuota.authenticated
+          ? '<button id="btn-quota-logout" type="button" style="padding:4px 10px;border-radius:6px;border:1px solid #52525b;background:transparent;color:#e4e4e7;cursor:pointer;">ログアウト</button>'
+          : `<a id="btn-quota-login" href="${getGoogleLoginUrl()}" style="padding:4px 10px;border-radius:6px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;">Googleログイン</a>`
+      }
+    </div>
+  `;
+
+  bar.querySelector('#btn-quota-logout')?.addEventListener('click', () => {
+    void (async () => {
+      await logout();
+      await refreshQuota();
+    })();
+  });
+}
+
+async function refreshQuota(): Promise<void> {
+  if (USE_MOCK) return;
+  try {
+    currentQuota = await fetchQuota();
+    renderQuotaBar();
+  } catch (err) {
+    console.error('Failed to fetch quota:', err);
+  }
+}
+
+function handleQuotaError(err: unknown): boolean {
+  if (!(err instanceof QuotaError)) return false;
+  openQuotaModal({
+    reason: err.code,
+    remainingFree: err.remainingFree,
+    extraCredits: err.extraCredits,
+  });
+  return true;
+}
+
+function consumeCheckoutQueryBanner(): void {
+  const url = new URL(window.location.href);
+  const checkout = url.searchParams.get('checkout');
+  if (!checkout) return;
+
+  if (checkout === 'success') {
+    el.formError.textContent = '決済が完了しました。クレジット反映を確認しています...';
+  } else if (checkout === 'cancel') {
+    el.formError.textContent = '決済はキャンセルされました。';
+  }
+
+  url.searchParams.delete('checkout');
+  window.history.replaceState({}, '', url.toString());
+}
+
+async function handleAnswer(): Promise<void> {
+  if (state.submitting || state.finished) return;
+
+  const answer = el.questionInput.value.trim();
+  el.formError.textContent = '';
+
+  if (!answer) {
+    el.formError.textContent = '解答を入力してください。';
+    el.questionInput.focus();
+    return;
+  }
+
+  state.submitting = true;
+  updateStatusAndControls();
+
+  try {
+    let result: AnswerResponse;
+    if (USE_MOCK) {
+      const res = await fetch(`${API_BASE}/api/answer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gameId: state.gameId,
+          puzzleId: state.puzzle.id,
+          answer,
+          history: state.history,
+        }),
+      });
+      const data = (await res.json()) as AnswerResponse | ApiErrorResponse;
+      if (!res.ok) {
+        throw new Error((data as ApiErrorResponse).error?.message ?? '解答判定に失敗しました。');
+      }
+      result = data as AnswerResponse;
+    } else {
+      result = await submitAnswer({
+        gameId: state.gameId,
+        puzzleId: state.puzzle.id,
+        answer,
+        history: state.history,
+      });
+      await refreshQuota();
+    }
+
+    if (result.correct && result.similarity >= ANSWER_THRESHOLD) {
+      await openRevealModal(
+        `正解です（一致度 ${Math.round(result.similarity * 100)}%）。${result.feedback}`
+      );
+    } else {
+      el.formError.textContent =
+        `惜しいですが不正解です（一致度 ${Math.round(result.similarity * 100)}%）。質問を続けてください。`;
+    }
+  } catch (err) {
+    if (handleQuotaError(err)) return;
+    el.formError.textContent = err instanceof Error ? err.message : '解答送信に失敗しました。';
+  } finally {
+    state.submitting = false;
+    updateStatusAndControls();
+  }
+}
 
 function createGameId(): string {
-  return crypto.randomUUID ? crypto.randomUUID() : `g-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return crypto.randomUUID
+    ? crypto.randomUUID()
+    : `g-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function initPuzzleOptions(): void {
@@ -130,7 +238,7 @@ function startNewGame(puzzleId: string): void {
     history: [],
     remainingQuestions: MAX_QUESTIONS,
     finished: false,
-    submitting: false
+    submitting: false,
   };
   el.puzzleSelect.value = puzzle.id;
   el.puzzleDifficulty.textContent = puzzle.difficulty;
@@ -172,7 +280,6 @@ function renderHistory(): void {
     return;
   }
 
-  // 新しい質問を上に表示してテンポ良く確認できるようにする
   const reversed = [...state.history].reverse();
   for (const item of reversed) {
     const li = document.createElement('li');
@@ -214,25 +321,14 @@ async function mockJudge(req: JudgeRequest): Promise<JudgeSuccessResponse> {
     verdict,
     confidence: 0.78,
     remainingQuestions: Math.max(0, MAX_QUESTIONS - turn),
-    turn
+    turn,
   };
 }
 
 async function requestJudge(payload: JudgeRequest): Promise<JudgeSuccessResponse> {
   if (USE_MOCK) return mockJudge(payload);
-
-  const res = await fetch(`${API_BASE}/api/judge`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-
-  const data = (await res.json()) as JudgeSuccessResponse | ApiErrorResponse;
-  if (!res.ok) {
-    const err = (data as ApiErrorResponse)?.error;
-    throw new Error(err?.message ?? `通信エラーが発生しました (${res.status})`);
-  }
-  return data as JudgeSuccessResponse;
+  const res = await judgeQuestion(payload);
+  return res as JudgeSuccessResponse;
 }
 
 async function requestReveal(puzzleId: string): Promise<string> {
@@ -241,8 +337,9 @@ async function requestReveal(puzzleId: string): Promise<string> {
   }
   const res = await fetch(`${API_BASE}/api/reveal`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ puzzleId, gameId: state.gameId })
+    body: JSON.stringify({ puzzleId, gameId: state.gameId }),
   });
   const data = (await res.json()) as RevealSuccessResponse | ApiErrorResponse;
   if (!res.ok) {
@@ -277,14 +374,14 @@ async function handleSubmit(e: Event): Promise<void> {
       gameId: state.gameId,
       puzzleId: state.puzzle.id,
       question,
-      history: state.history
+      history: state.history,
     });
 
     const item: HistoryItem = {
       turn: result.turn,
       question,
       verdict: result.verdict,
-      confidence: result.confidence
+      confidence: result.confidence,
     };
     state.history.push(item);
     state.remainingQuestions = result.remainingQuestions;
@@ -298,12 +395,17 @@ async function handleSubmit(e: Event): Promise<void> {
     updateCharCount();
     renderHistory();
 
+    if (!USE_MOCK) {
+      await refreshQuota();
+    }
+
     if (state.remainingQuestions <= 0) {
       await openRevealModal('質問回数の上限（30問）に達しました。');
     } else {
       el.questionInput.focus();
     }
   } catch (err) {
+    if (handleQuotaError(err)) return;
     el.formError.textContent = err instanceof Error ? err.message : '送信に失敗しました。';
   } finally {
     state.submitting = false;
@@ -339,7 +441,9 @@ el.rulesToggle.addEventListener('click', () => {
 el.puzzleSelect.addEventListener('change', () => startNewGame(el.puzzleSelect.value));
 el.btnNewGame.addEventListener('click', () => startNewGame(el.puzzleSelect.value));
 el.questionInput.addEventListener('input', updateCharCount);
-el.questionForm.addEventListener('submit', (e) => { void handleSubmit(e); });
+el.questionForm.addEventListener('submit', (e) => {
+  void handleSubmit(e);
+});
 
 el.questionInput.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -369,6 +473,14 @@ document.addEventListener('keydown', (e) => {
 
 initPuzzleOptions();
 startNewGame(PUZZLES[0].id);
+consumeCheckoutQueryBanner();
+renderQuotaBar();
+void (async () => {
+  await refreshQuota();
+  if (el.formError.textContent.includes('クレジット反映を確認しています')) {
+    el.formError.textContent = '決済が完了しました。残枠を更新しました。';
+  }
+})();
 
 const btnAnswer = document.getElementById('btn-answer') as HTMLButtonElement | null;
 btnAnswer?.addEventListener('click', () => {

@@ -11,6 +11,11 @@ RATE_LIMIT_PER_MIN = "20"
 DAILY_REQUEST_LIMIT = "4000"
 RELEVANCE_THRESHOLD = "0.35"
 
+[[d1_databases]]
+binding = "DB"
+database_name = "turtle-soup-db"
+database_id = "98c1ab79-4ac8-4d72-9d27-32e4d7dfe7cf"
+
 # 任意: レート制限・日次サーキットブレーカを厳密に永続化する場合は KV をバインド
 # [[kv_namespaces]]
 # binding = "USAGE_KV"

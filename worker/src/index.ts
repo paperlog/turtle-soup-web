@@ -1,5 +1,17 @@
+import {
+  type AuthEnv,
+  getSessionUser,
+  handleGoogleAuthCallback,
+  handleGoogleAuthStart,
+  handleLogout,
+} from './auth';
+import { sha256Hex } from './crypto';
 import { PUZZLE_SECRETS } from './puzzles-secret';
-import type { Env, HistoryItem, Verdict } from './types';
+import { consumePuzzleQuota, getJstYearMonth, type QuotaEnv } from './quota';
+import { handleCreateCheckout, handleStripeWebhook, type StripeEnv } from './stripe';
+import type { Env as BaseEnv, HistoryItem, Verdict } from './types';
+
+export interface Env extends BaseEnv, AuthEnv, QuotaEnv, StripeEnv {}
 
 // KV 未設定時のインメモリ・フォールバック（Isolate 単位の簡易保護）
 const memoryRate = new Map<string, { count: number; resetAt: number }>();
@@ -10,8 +22,9 @@ function corsHeaders(env: Env, origin: string | null): HeadersInit {
   const allow = origin && origin === env.ALLOWED_ORIGIN ? origin : env.ALLOWED_ORIGIN;
   return {
     'Access-Control-Allow-Origin': allow,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Credentials': 'true',
     'Vary': 'Origin'
   };
 }
@@ -20,15 +33,16 @@ function jsonResponse(
   body: unknown,
   status: number,
   env: Env,
-  origin: string | null
+  origin: string | null,
+  extraHeaders?: HeadersInit
 ): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      ...corsHeaders(env, origin)
-    }
-  });
+  const headers = new Headers(corsHeaders(env, origin));
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  if (extraHeaders) {
+    const extra = new Headers(extraHeaders);
+    extra.forEach((v, k) => headers.set(k, v));
+  }
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 function errorResponse(
@@ -36,9 +50,10 @@ function errorResponse(
   message: string,
   status: number,
   env: Env,
-  origin: string | null
+  origin: string | null,
+  extra?: Record<string, unknown>
 ): Response {
-  return jsonResponse({ error: { code, message } }, status, env, origin);
+  return jsonResponse({ error: { code, message }, ...extra }, status, env, origin);
 }
 
 /** 1分あたりの IP/セッション レート制限 */
@@ -240,9 +255,76 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(env, origin) });
     }
 
+    // Stripe Webhook は Origin なし・署名検証で認証
+    if (request.method === 'POST' && url.pathname === '/api/stripe/webhook') {
+      return handleStripeWebhook(request, env);
+    }
+
     // 本番 Origin 検証（Origin が付与されるブラウザ通信を厳密に制限）
     if (origin && origin !== env.ALLOWED_ORIGIN) {
       return errorResponse('INVALID_INPUT', '許可されていない Origin です。', 403, env, origin);
+    }
+
+    // Google OAuth ルート
+    if (request.method === 'GET' && url.pathname === '/api/auth/google') {
+      return handleGoogleAuthStart(request, env);
+    }
+    if (request.method === 'GET' && url.pathname === '/api/auth/google/callback') {
+      return handleGoogleAuthCallback(request, env);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/auth/logout') {
+      const logoutRes = await handleLogout(request, env);
+      const headers = new Headers(corsHeaders(env, origin));
+      headers.set('Content-Type', 'application/json; charset=utf-8');
+      const setCookie = logoutRes.headers.get('Set-Cookie');
+      if (setCookie) headers.set('Set-Cookie', setCookie);
+      return new Response(logoutRes.body, { status: logoutRes.status, headers });
+    }
+
+    const user = await getSessionUser(request, env);
+
+    // 現在のログイン状態と残枠
+    if (request.method === 'GET' && url.pathname === '/api/quota') {
+      const yearMonth = getJstYearMonth();
+      const clientIp = request.headers.get('CF-Connecting-IP') ?? '0.0.0.0';
+      const principalKey = user
+        ? `user:${user.id}`
+        : `anon:${await sha256Hex(`${yearMonth}:${env.ANON_SALT}:${clientIp}`)}`;
+      const monthlyLimit = user ? 10 : 5;
+
+      const row = await env.DB
+        .prepare('SELECT free_used FROM monthly_usage WHERE principal_key = ? AND year_month = ?')
+        .bind(principalKey, yearMonth)
+        .first<{ free_used: number }>();
+
+      const freeUsed = row?.free_used ?? 0;
+      return jsonResponse(
+        {
+          authenticated: Boolean(user),
+          email: user?.email ?? null,
+          yearMonth,
+          freeUsed,
+          freeLimit: monthlyLimit,
+          remainingFree: Math.max(0, monthlyLimit - freeUsed),
+          extraCredits: user?.extraCredits ?? 0,
+        },
+        200,
+        env,
+        origin
+      );
+    }
+
+    // 300円/30問 Checkout 開始
+    if (request.method === 'POST' && url.pathname === '/api/billing/checkout') {
+      const checkoutRes = await handleCreateCheckout(request, env, user);
+      const bodyText = await checkoutRes.text();
+      return new Response(bodyText, {
+        status: checkoutRes.status,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          ...corsHeaders(env, origin),
+        },
+      });
     }
 
     if (request.method !== 'POST') {
@@ -312,6 +394,20 @@ export default {
         );
       }
 
+      const quota = await consumePuzzleQuota(env, {
+        gameId,
+        puzzleId,
+        userId: user?.id ?? null,
+        clientIp,
+      });
+      if (!quota.ok) {
+        const status = quota.reason === 'LOGIN_REQUIRED' ? 401 : 402;
+        return errorResponse(quota.reason, '利用枠の上限に達しました。', status, env, origin, {
+          remainingFree: quota.remainingFree,
+          extraCredits: quota.extraCredits,
+        });
+      }
+
       const dailyOk = await checkDailyCircuit(env, dailyLimit);
       if (!dailyOk) {
         return errorResponse(
@@ -333,7 +429,7 @@ export default {
         const turn = history.length + 1;
 
         return jsonResponse(
-          { correct, similarity, feedback, turn },
+          { correct, similarity, feedback, turn, quota },
           200,
           env,
           origin
@@ -419,6 +515,20 @@ export default {
       );
     }
 
+    const quota = await consumePuzzleQuota(env, {
+      gameId,
+      puzzleId,
+      userId: user?.id ?? null,
+      clientIp,
+    });
+    if (!quota.ok) {
+      const status = quota.reason === 'LOGIN_REQUIRED' ? 401 : 402;
+      return errorResponse(quota.reason, '利用枠の上限に達しました。', status, env, origin, {
+        remainingFree: quota.remainingFree,
+        extraCredits: quota.extraCredits,
+      });
+    }
+
     // 日次サーキットブレーカ
     const dailyOk = await checkDailyCircuit(env, dailyLimit);
     if (!dailyOk) {
@@ -444,7 +554,7 @@ export default {
       const remainingQuestions = Math.max(0, maxQuestions - turn);
 
       return jsonResponse(
-        { verdict, confidence, remainingQuestions, turn },
+        { verdict, confidence, remainingQuestions, turn, quota },
         200,
         env,
         origin
