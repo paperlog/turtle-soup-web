@@ -8,7 +8,7 @@ export interface StripeEnv {
   ALLOWED_ORIGIN: string;
 }
 
-const PACK_AMOUNT_JPY = 300;
+const PACK_AMOUNT_JPY = 150;
 const PACK_CREDITS = 500;
 const SIGNATURE_TOLERANCE_SEC = 300;
 

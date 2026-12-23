@@ -334,7 +334,7 @@ export default {
       );
     }
 
-    // 300円/500枚 Checkout 開始
+    // 150円/500枚 Checkout 開始
     if (request.method === 'POST' && url.pathname === '/api/billing/checkout') {
       const checkoutRes = await handleCreateCheckout(request, env, user);
       const bodyText = await checkoutRes.text();
