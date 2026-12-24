@@ -92,7 +92,7 @@ function renderQuotaBar(): void {
 
   const statusText = currentQuota.authenticated
     ? `Googleログイン中 (${currentQuota.email ?? '認証済み'})`
-    : '未ログイン（月10枚まで）';
+    : '未ログイン（1日10枚まで）';
   const quotaText = `本日無料回答券: ${currentQuota.remainingFree}/${currentQuota.freeLimit} ｜ 追加回答券: ${currentQuota.extraCredits}`;
 
   bar.innerHTML = `
