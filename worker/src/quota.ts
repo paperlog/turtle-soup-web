@@ -5,8 +5,8 @@ export interface QuotaEnv {
   ANON_SALT: string;
 }
 
-export const FREE_QUOTA_ANON = 15;
-export const FREE_QUOTA_AUTH = 30;
+export const FREE_QUOTA_ANON = 10;
+export const FREE_QUOTA_AUTH = 20;
 
 export type ConsumeSource = 'free' | 'credit' | 'first_answer_free';
 
@@ -18,7 +18,8 @@ export function getJstYearMonth(now = new Date()): string {
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   const y = jst.getUTCFullYear();
   const m = String(jst.getUTCMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
+  const d = String(jst.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 async function getFreeUsed(db: D1Database, principalKey: string, yearMonth: string): Promise<number> {
