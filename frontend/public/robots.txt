@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://paperlog.github.io/turtle-soup-web/sitemap.xml

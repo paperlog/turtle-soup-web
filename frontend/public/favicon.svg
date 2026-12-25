@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="湯気の立つスープボウルとクエスチョンマーク">
+  <rect width="64" height="64" rx="14" fill="#18222f" />
+  
+  <path d="M21 31c-2.5-3-2.5-6 0-9s2.5-6 0-9" fill="none" stroke="#cbd5e1" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M45 31c-2.5-3-2.5-6 0-9s2.5-6 0-9" fill="none" stroke="#cbd5e1" stroke-width="2.6" stroke-linecap="round" />
+  
+  <path d="M27.5 16.5c0-3.2 2.4-5.2 5.4-5.2 3 0 5.1 1.9 5.1 4.4 0 2.4-1.7 3.7-3.6 4.8-1.3.7-1.9 1.5-1.9 2.9v.9" fill="none" stroke="#fbbf24" stroke-width="3.6" stroke-linecap="round" />
+  <circle cx="32.5" cy="28.6" r="2.1" fill="#fbbf24" />
+  
+  <path d="M13 38q5-2.5 10 0t10 0 10 0 8 0" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" />
+  
+  <path d="M12 38h40c0 10.5-7.6 17-20 17s-20-6.5-20-17z" fill="#ea580c" />
+  <path d="M52 40h4.5a4.5 4.5 0 0 1 0 9H51" fill="none" stroke="#ea580c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="22" y="54.5" width="20" height="3.5" rx="1.75" fill="#c2410c" />
+</svg>
