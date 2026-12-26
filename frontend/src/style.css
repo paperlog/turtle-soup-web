@@ -611,3 +611,32 @@ button:disabled {
 .footer-link:hover {
   text-decoration: underline;
 }
+
+.character-switcher {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.char-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #f0b8c5;
+  background: #fff;
+  color: #55353d;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.char-btn:hover {
+  background: #fff0f4;
+}
+
+.char-btn.active {
+  background: #d94f70;
+  border-color: #d94f70;
+  color: #fff;
+}

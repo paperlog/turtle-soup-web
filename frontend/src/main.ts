@@ -19,6 +19,12 @@ import type {
   PuzzlePublic,
   RevealSuccessResponse,
 } from './types';
+import { BL_DIALOGUES, type CharacterId } from './blDialogues';
+import {
+  getCurrentCharacterId,
+  renderJudgmentFromApi,
+  setCurrentCharacterId,
+} from './normalizeJudgement';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
@@ -66,6 +72,31 @@ const el = {
 let state: GameState;
 let currentQuota: QuotaInfo | null = null;
 let quotaBarEl: HTMLDivElement | null = null;
+let currentCharacterId: CharacterId = getCurrentCharacterId();
+
+function setupCharacterSwitcher(): void {
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.char-btn');
+
+  const updateActiveUI = () => {
+    buttons.forEach((btn) => {
+      const isMatch = btn.dataset.character === currentCharacterId;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
+  };
+
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.character as CharacterId | undefined;
+      if (!id || !(id in BL_DIALOGUES)) return;
+      currentCharacterId = id;
+      setCurrentCharacterId(id);
+      updateActiveUI();
+    });
+  });
+
+  updateActiveUI();
+}
 
 function ensureQuotaBar(): HTMLDivElement {
   if (quotaBarEl) return quotaBarEl;
@@ -234,13 +265,15 @@ async function handleAnswer(): Promise<void> {
       await refreshQuota();
     }
 
-    if (result.correct && result.similarity >= ANSWER_THRESHOLD) {
+    const isCorrect = result.correct && result.similarity >= ANSWER_THRESHOLD;
+    const bl = renderJudgmentFromApi(isCorrect ? 'correct' : 'incorrect', true, currentCharacterId);
+
+    if (isCorrect) {
       await openRevealModal(
-        `正解です（一致度 ${Math.round(result.similarity * 100)}%）。${result.feedback}`
+        `【${bl.label}】${bl.text}（一致度 ${Math.round(result.similarity * 100)}%） ${result.feedback}`
       );
     } else {
-      el.formError.textContent =
-        `惜しいですが不正解です（一致度 ${Math.round(result.similarity * 100)}%）。質問を続けてください。`;
+      el.formError.textContent = `【${bl.label}】${bl.text}（一致度 ${Math.round(result.similarity * 100)}%）`;
     }
   } catch (err) {
     if (handleQuotaError(err)) return;
@@ -326,9 +359,10 @@ function renderHistory(): void {
     turn.className = 'history-turn';
     turn.textContent = `Q${item.turn}`;
 
+    const bl = renderJudgmentFromApi(item.verdict, false, currentCharacterId);
     const badge = document.createElement('span');
     badge.className = `verdict-badge verdict-${item.verdict}`;
-    badge.textContent = `${item.verdict} (${Math.round(item.confidence * 100)}%)`;
+    badge.textContent = `${bl.label} (${Math.round(item.confidence * 100)}%)`;
 
     top.append(turn, badge);
 
@@ -336,7 +370,11 @@ function renderHistory(): void {
     q.className = 'history-question';
     q.textContent = item.question;
 
-    li.append(top, q);
+    const line = document.createElement('p');
+    line.className = 'history-bl-line';
+    line.textContent = bl.text;
+
+    li.append(top, q, line);
     el.historyList.appendChild(li);
   }
 }
@@ -419,9 +457,10 @@ async function handleSubmit(e: Event): Promise<void> {
     };
     state.history.push(item);
 
+    const bl = renderJudgmentFromApi(result.verdict, false, currentCharacterId);
     el.latestResult.hidden = false;
     el.latestVerdict.className = `verdict-badge verdict-${result.verdict}`;
-    el.latestVerdict.textContent = result.verdict;
+    el.latestVerdict.textContent = `${bl.label} — ${bl.text}`;
     el.latestConfidence.textContent = `確信度 ${Math.round(result.confidence * 100)}% / Q${result.turn}`;
 
     el.questionInput.value = '';
@@ -486,12 +525,7 @@ el.btnModalRestart.addEventListener('click', () => {
   startNewGame(el.puzzleSelect.value);
 });
 
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !el.rulesPanel.hidden && !el.modal.open) {
-    setRulesOpen(false);
-  }
-});
-
+setupCharacterSwitcher();
 initPuzzleOptions();
 startNewGame(PUZZLES[0].id);
 const hadCheckoutSuccess = consumeCheckoutQueryBanner();
