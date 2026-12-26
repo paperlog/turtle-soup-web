@@ -20,6 +20,7 @@ import type {
   RevealSuccessResponse,
 } from './types';
 import {
+  BL_OPENING_LINES,
   BL_DIALOGUES,
   getBlImageUrl,
   type CharacterId,
@@ -142,7 +143,7 @@ function setupCharacterSwitcher(): void {
         renderHistory();
       } else {
         updateBlStage('unknown', {
-          fixedLine: BL_DIALOGUES[currentCharacterId].judgments.unknown.lines[0],
+          fixedLine: BL_OPENING_LINES[currentCharacterId],
           badgeLabelOverride: '待機中',
         });
       }
@@ -382,7 +383,7 @@ function startNewGame(puzzleId: string): void {
   updateStatusAndControls();
   renderHistory();
   updateBlStage('unknown', {
-    fixedLine: BL_DIALOGUES[currentCharacterId].judgments.unknown.lines[0],
+    fixedLine: BL_OPENING_LINES[currentCharacterId],
     badgeLabelOverride: '待機中',
   });
   el.questionInput.focus();

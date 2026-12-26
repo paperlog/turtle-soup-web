@@ -261,3 +261,9 @@ export function getBlImageUrl(characterId: CharacterId, judgment: JudgmentKey): 
   const normalizedBase = base.endsWith("/") ? base : `${base}/`;
   return `${normalizedBase}images/bl/${characterId}/${judgment}.webp`;
 }
+
+export const BL_OPENING_LINES: Record<CharacterId, string> = {
+  tsundere: '……っ、急に壁際に追い詰めて、話があるってなんだよ。用があるならさっさと言え！',
+  timid_polite: 'あ、あの……っ、急にお呼び出しして、お話があるって……な、なんでしょうか……？',
+  cool: '……急に呼び止めて、話があるとは何だ。距離が近いぞ。用件を聞こうか。',
+};
