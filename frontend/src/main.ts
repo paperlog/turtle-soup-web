@@ -31,6 +31,8 @@ import {
   renderJudgmentFromApi,
   setCurrentCharacterId,
 } from './normalizeJudgement';
+import './submit.css';
+import { SubmitModal } from './SubmitModal';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
@@ -606,4 +608,10 @@ void (async () => {
 const btnAnswer = document.getElementById('btn-answer') as HTMLButtonElement | null;
 btnAnswer?.addEventListener('click', () => {
   void handleAnswer();
+});
+
+const submitModal = new SubmitModal();
+const btnOpenSubmitModal = document.getElementById('btn-open-submit-modal') as HTMLButtonElement | null;
+btnOpenSubmitModal?.addEventListener('click', () => {
+  submitModal.open();
 });
