@@ -80,7 +80,6 @@ let state: GameState;
 let currentQuota: QuotaInfo | null = null;
 let quotaBarEl: HTMLDivElement | null = null;
 let currentCharacterId: CharacterId = getCurrentCharacterId();
-let currentStageJudgment: JudgmentKey = 'unknown';
 let currentStageMeta = '';
 let currentStageLine: string | null = null;
 
@@ -97,7 +96,6 @@ function updateBlStage(
   const judgment = normalizeJudgment(rawVerdict, fallback);
   const bl = renderJudgmentFromApi(judgment, Boolean(options.isFinalAnswer), currentCharacterId);
 
-  currentStageJudgment = judgment;
   currentStageMeta = options.meta ?? '';
   currentStageLine = options.fixedLine ?? bl.text;
 
