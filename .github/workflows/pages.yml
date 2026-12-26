@@ -29,6 +29,7 @@ jobs:
         env:
           VITE_API_BASE: https://turtle-soup-judge-proxy.yuu625581.workers.dev
           VITE_BASE: /turtle-soup-web/
+          VITE_GAS_SUBMIT_URL: ${{ secrets.VITE_GAS_SUBMIT_URL }}
         run: |
           npm ci
           npm run build
