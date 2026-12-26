@@ -102,16 +102,6 @@
 	    </div>
           </form>
 
-          <!-- 最新判定ハイライト -->
-          <div id="latest-result" class="latest-result" hidden aria-live="polite">
-            <span class="latest-label">最新の判定</span>
-            <div class="latest-body">
-              <span id="latest-verdict" class="verdict-badge"></span>
-              <span id="latest-confidence" class="meta-stat"></span>
-            </div>
-          </div>
-        </section>
-
         <!-- 右ペイン: Q&A 履歴 -->
         <section class="pane pane-history" aria-label="質問と回答の履歴">
           <div class="history-header">
@@ -122,6 +112,25 @@
             <li class="history-empty">まだ質問はありません。</li>
           </ol>
         </section>
+
+	<section id="bl-stage" class="bl-stage" aria-live="polite">
+	  <div class="bl-stage-bubble">
+	    <span id="bl-verdict-badge" class="verdict-badge verdict-unknown">待機中</span>
+	    <p id="bl-dialogue-text" class="bl-dialogue-text">
+	      ……っ、質問してみろよ。答えてやるから。
+	    </p>
+	    <span id="bl-meta-text" class="bl-meta-text"></span>
+	  </div>
+	  <div class="bl-stage-frame">
+	    <img
+	      id="bl-character-img"
+	      class="bl-character-img"
+	      src=""
+	      alt="壁ドン受けの立ち絵"
+	      loading="eager"
+	      />
+	  </div>
+	</section>
       </div>
     </main>
 

@@ -19,9 +19,15 @@ import type {
   PuzzlePublic,
   RevealSuccessResponse,
 } from './types';
-import { BL_DIALOGUES, type CharacterId } from './blDialogues';
+import {
+  BL_DIALOGUES,
+  getBlImageUrl,
+  type CharacterId,
+  type JudgmentKey,
+} from './blDialogues';
 import {
   getCurrentCharacterId,
+  normalizeJudgment,
   renderJudgmentFromApi,
   setCurrentCharacterId,
 } from './normalizeJudgement';
@@ -55,9 +61,10 @@ const el = {
   charCount: document.getElementById('char-count') as HTMLElement,
   formError: document.getElementById('form-error') as HTMLElement,
   btnSubmit: document.getElementById('btn-submit') as HTMLButtonElement,
-  latestResult: document.getElementById('latest-result') as HTMLElement,
-  latestVerdict: document.getElementById('latest-verdict') as HTMLElement,
-  latestConfidence: document.getElementById('latest-confidence') as HTMLElement,
+  blBadge: document.getElementById('bl-verdict-badge') as HTMLElement,
+  blDialogue: document.getElementById('bl-dialogue-text') as HTMLElement,
+  blMeta: document.getElementById('bl-meta-text') as HTMLElement,
+  blImg: document.getElementById('bl-character-img') as HTMLImageElement,
   historyCount: document.getElementById('history-count') as HTMLElement,
   historyList: document.getElementById('history-list') as HTMLOListElement,
   modal: document.getElementById('reveal-modal') as HTMLDialogElement,
@@ -73,6 +80,40 @@ let state: GameState;
 let currentQuota: QuotaInfo | null = null;
 let quotaBarEl: HTMLDivElement | null = null;
 let currentCharacterId: CharacterId = getCurrentCharacterId();
+let currentStageJudgment: JudgmentKey = 'unknown';
+let currentStageMeta = '';
+let currentStageLine: string | null = null;
+
+function updateBlStage(
+  rawVerdict: unknown,
+  options: {
+    isFinalAnswer?: boolean;
+    meta?: string;
+    fixedLine?: string;
+    badgeLabelOverride?: string;
+  } = {}
+): void {
+  const fallback: JudgmentKey = options.isFinalAnswer ? 'incorrect' : 'unknown';
+  const judgment = normalizeJudgment(rawVerdict, fallback);
+  const bl = renderJudgmentFromApi(judgment, Boolean(options.isFinalAnswer), currentCharacterId);
+
+  currentStageJudgment = judgment;
+  currentStageMeta = options.meta ?? '';
+  currentStageLine = options.fixedLine ?? bl.text;
+
+  el.blBadge.className = `verdict-badge verdict-${judgment}`;
+  el.blBadge.textContent = options.badgeLabelOverride ?? bl.label;
+  el.blDialogue.textContent = `「${currentStageLine}」`;
+  el.blMeta.textContent = currentStageMeta;
+
+  const imgUrl = getBlImageUrl(currentCharacterId, judgment);
+  el.blImg.alt = `${BL_DIALOGUES[currentCharacterId].name}（${bl.label}）`;
+  el.blImg.onerror = () => {
+    el.blImg.onerror = null;
+    el.blImg.src = getBlImageUrl(currentCharacterId, 'unknown');
+  };
+  el.blImg.src = imgUrl;
+}
 
 function setupCharacterSwitcher(): void {
   const buttons = document.querySelectorAll<HTMLButtonElement>('.char-btn');
@@ -92,6 +133,19 @@ function setupCharacterSwitcher(): void {
       currentCharacterId = id;
       setCurrentCharacterId(id);
       updateActiveUI();
+
+      if (state?.history.length) {
+        const last = state.history[state.history.length - 1];
+        updateBlStage(last.verdict, {
+          meta: `確信度 ${Math.round(last.confidence * 100)}% / Q${last.turn}`,
+        });
+        renderHistory();
+      } else {
+        updateBlStage('unknown', {
+          fixedLine: BL_DIALOGUES[currentCharacterId].judgments.unknown.lines[0],
+          badgeLabelOverride: '待機中',
+        });
+      }
     });
   });
 
@@ -266,14 +320,22 @@ async function handleAnswer(): Promise<void> {
     }
 
     const isCorrect = result.correct && result.similarity >= ANSWER_THRESHOLD;
-    const bl = renderJudgmentFromApi(isCorrect ? 'correct' : 'incorrect', true, currentCharacterId);
+    const verdictKey: JudgmentKey = isCorrect ? 'correct' : 'incorrect';
+    const meta = `一致度 ${Math.round(result.similarity * 100)}%`;
+    const bl = renderJudgmentFromApi(verdictKey, true, currentCharacterId);
+
+    updateBlStage(verdictKey, {
+      isFinalAnswer: true,
+      meta,
+      fixedLine: bl.text,
+    });
 
     if (isCorrect) {
       await openRevealModal(
-        `【${bl.label}】${bl.text}（一致度 ${Math.round(result.similarity * 100)}%） ${result.feedback}`
+        `【${bl.label}】${bl.text}（${meta}） ${result.feedback}`
       );
     } else {
-      el.formError.textContent = `【${bl.label}】${bl.text}（一致度 ${Math.round(result.similarity * 100)}%）`;
+      el.formError.textContent = `【${bl.label}】${bl.text}（${meta}）`;
     }
   } catch (err) {
     if (handleQuotaError(err)) return;
@@ -315,11 +377,14 @@ function startNewGame(puzzleId: string): void {
   el.puzzleStatement.textContent = puzzle.statement;
   el.questionInput.value = '';
   el.formError.textContent = '';
-  el.latestResult.hidden = true;
   el.btnReveal.disabled = false;
   updateCharCount();
   updateStatusAndControls();
   renderHistory();
+  updateBlStage('unknown', {
+    fixedLine: BL_DIALOGUES[currentCharacterId].judgments.unknown.lines[0],
+    badgeLabelOverride: '待機中',
+  });
   el.questionInput.focus();
 }
 
@@ -457,11 +522,9 @@ async function handleSubmit(e: Event): Promise<void> {
     };
     state.history.push(item);
 
-    const bl = renderJudgmentFromApi(result.verdict, false, currentCharacterId);
-    el.latestResult.hidden = false;
-    el.latestVerdict.className = `verdict-badge verdict-${result.verdict}`;
-    el.latestVerdict.textContent = `${bl.label} — ${bl.text}`;
-    el.latestConfidence.textContent = `確信度 ${Math.round(result.confidence * 100)}% / Q${result.turn}`;
+    updateBlStage(result.verdict, {
+      meta: `確信度 ${Math.round(result.confidence * 100)}% / Q${result.turn}`,
+    });
 
     el.questionInput.value = '';
     updateCharCount();

@@ -255,3 +255,9 @@ export function pickBlLine(
     label: entry.label,
   };
 }
+
+export function getBlImageUrl(characterId: CharacterId, judgment: JudgmentKey): string {
+  const base = import.meta.env.BASE_URL || "/";
+  const normalizedBase = base.endsWith("/") ? base : `${base}/`;
+  return `${normalizedBase}images/bl/${characterId}/${judgment}.webp`;
+}
