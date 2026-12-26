@@ -74,11 +74,11 @@
             <p id="puzzle-statement" class="puzzle-statement"></p>
           </article>
 
-	  <div class="character-switcher" role="radiogroup" aria-label="受けの性格タイプ">
-	    <button type="button" class="char-btn active" data-character="tsundere">ツンデレ</button>
-	    <button type="button" class="char-btn" data-character="timid_polite">気弱・敬語</button>
-	    <button type="button" class="char-btn" data-character="cool">クール</button>
-	  </div>
+          <div class="character-switcher" role="radiogroup" aria-label="受けの性格タイプ">
+            <button type="button" class="char-btn active" data-character="tsundere">ツンデレ</button>
+            <button type="button" class="char-btn" data-character="timid_polite">気弱・敬語</button>
+            <button type="button" class="char-btn" data-character="cool">クール</button>
+          </div>
 
           <form id="question-form" class="question-form" novalidate>
             <div class="form-header">
@@ -94,43 +94,46 @@
               required
             ></textarea>
             <div class="form-actions">
-	      <span id="form-error" class="form-error" role="alert" aria-live="assertive"></span>
-	      <div class="action-buttons">
-		<button type="button" id="btn-answer" class="btn-secondary">解答する</button>
-		<button type="submit" id="btn-submit" class="btn-primary">質問する</button>
-	      </div>
-	    </div>
+              <span id="form-error" class="form-error" role="alert" aria-live="assertive"></span>
+              <div class="action-buttons">
+                <button type="button" id="btn-answer" class="btn-secondary">解答する</button>
+                <button type="submit" id="btn-submit" class="btn-primary">質問する</button>
+              </div>
+            </div>
           </form>
-
-        <!-- 右ペイン: Q&A 履歴 -->
-        <section class="pane pane-history" aria-label="質問と回答の履歴">
-          <div class="history-header">
-            <h2 class="panel-title">Q&amp;A 履歴</h2>
-            <span id="history-count" class="meta-stat">0 件</span>
-          </div>
-          <ol id="history-list" class="history-list">
-            <li class="history-empty">まだ質問はありません。</li>
-          </ol>
         </section>
 
-	<section id="bl-stage" class="bl-stage" aria-live="polite">
-	  <div class="bl-stage-bubble">
-	    <span id="bl-verdict-badge" class="verdict-badge verdict-unknown">待機中</span>
-	    <p id="bl-dialogue-text" class="bl-dialogue-text">
-	      ……っ、質問してみろよ。答えてやるから。
-	    </p>
-	    <span id="bl-meta-text" class="bl-meta-text"></span>
-	  </div>
-	  <div class="bl-stage-frame">
-	    <img
-	      id="bl-character-img"
-	      class="bl-character-img"
-	      src=""
-	      alt="壁ドン受けの立ち絵"
-	      loading="eager"
-	      />
-	  </div>
-	</section>
+        <!-- 右ペイン: キャラクターステージ + Q&A 履歴 -->
+        <div class="side-column">
+          <section id="bl-stage" class="bl-stage" aria-live="polite">
+            <div class="bl-stage-bubble">
+              <span id="bl-verdict-badge" class="verdict-badge verdict-unknown">待機中</span>
+              <p id="bl-dialogue-text" class="bl-dialogue-text">
+                ……っ、質問してみろよ。答えてやるから。
+              </p>
+              <span id="bl-meta-text" class="bl-meta-text"></span>
+            </div>
+            <div class="bl-stage-frame">
+              <img
+                id="bl-character-img"
+                class="bl-character-img"
+                src=""
+                alt="壁ドン受けの立ち絵"
+                loading="eager"
+              />
+            </div>
+          </section>
+
+          <section class="pane pane-history" aria-label="質問と回答の履歴">
+            <div class="history-header">
+              <h2 class="panel-title">Q&amp;A 履歴</h2>
+              <span id="history-count" class="meta-stat">0 件</span>
+            </div>
+            <ol id="history-list" class="history-list">
+              <li class="history-empty">まだ質問はありません。</li>
+            </ol>
+          </section>
+        </div>
       </div>
     </main>
 

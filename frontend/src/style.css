@@ -688,3 +688,36 @@ button:disabled {
   font-size: 0.88rem;
   color: #4b3842;
 }
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
+  }
+
+  .side-column {
+    position: sticky;
+    top: 16px;
+  }
+
+  #bl-stage .bl-stage-frame {
+    aspect-ratio: 3 / 4;
+    max-height: calc(100vh - 260px);
+    width: auto;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+}
