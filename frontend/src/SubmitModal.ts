@@ -61,7 +61,6 @@ export class SubmitModal {
             <label><input type="radio" name="difficulty" value="初級" required> 初級</label>
             <label><input type="radio" name="difficulty" value="中級"> 中級</label>
             <label><input type="radio" name="difficulty" value="上級"> 上級</label>
-            <label><input type="radio" name="difficulty" value="BL"> BL</label>
           </fieldset>
 
           <fieldset>
