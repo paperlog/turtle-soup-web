@@ -85,15 +85,10 @@ export class SubmitModal {
             既存書籍や他サイトからの転載ではありません
           </label>
 
-	  <div class="form-group consent-group">
-  	    <label class="checkbox-label">
-    	      <input type="checkbox" name="allowPublicAndStream" id="allow-public-stream" required />
-    	      <span>
-      	        この問題をアプリ上での公開・配信（動画化・生配信を含む）に利用することに同意します
-      		<span class="required">必須</span>
-    	      </span>
-  	    </label>
-	  </div>
+	  <label class="checkbox-row">
+  	    <input type="checkbox" name="allowPublicAndStream" id="allow-public-stream" required>
+  	    <span>この問題をアプリ上での公開・配信（動画化・生配信を含む）に利用することに同意します（必須）</span>
+	  </label>
 
           <label>
             その他
