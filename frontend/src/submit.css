@@ -134,25 +134,30 @@
 }
 
 .consent-group .checkbox-label {
-  display: flex;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
   align-items: flex-start;
   gap: 8px;
   line-height: 1.5;
+  font-weight: 400;
   cursor: pointer;
 }
 
 .consent-group input[type="checkbox"] {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  min-width: 16px;
-  margin: 3px 0 0;
-  padding: 0;
-  flex: 0 0 16px;
+  display: inline-block !important;
+  flex: 0 0 16px !important;
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  margin: 3px 0 0 !important;
+  padding: 0 !important;
 }
 
 .consent-group .required {
-  display: inline;
+  display: inline-block;
   white-space: nowrap;
-  margin-left: 6px;
+  margin-left: 4px;
+  font-size: 0.82em;
+  font-weight: 600;
 }
