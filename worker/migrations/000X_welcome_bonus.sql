@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN welcome_bonus_granted INTEGER NOT NULL DEFAULT 0;

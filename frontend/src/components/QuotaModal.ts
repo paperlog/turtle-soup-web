@@ -1,5 +1,8 @@
 import { getGoogleLoginUrl, startCheckout } from '../api';
 
+const bonusNotice =
+  '初回Googleログインで追加回答券50枚を付与します（重複付与なし）。';
+
 export function openQuotaModal(params: {
   reason: 'LOGIN_REQUIRED' | 'QUOTA_EXCEEDED';
   remainingFree: number;

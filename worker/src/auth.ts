@@ -17,6 +17,8 @@ export interface SessionUser {
   extraCredits: number;
 }
 
+export const WELCOME_BONUS_CREDITS = 50;
+
 const SESSION_COOKIE_NAME = 'ts_session';
 const OAUTH_STATE_COOKIE_NAME = 'ts_oauth_state';
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30日
@@ -217,6 +219,8 @@ export async function handleGoogleAuthCallback(request: Request, env: AuthEnv): 
       .run();
   }
 
+  const grantedBonus = await grantWelcomeBonusIfNeeded(env.DB, userId);
+
   // 任意: 同月・同IPの匿名利用があればログイン後枠へ引き継ぐ（最大値同期）
   const clientIp = request.headers.get('CF-Connecting-IP') ?? '0.0.0.0';
   const yearMonth = getJstYearMonth();
@@ -321,4 +325,40 @@ export async function handleLogout(request: Request, env: AuthEnv): Promise<Resp
       'Set-Cookie': clearSessionCookie,
     },
   });
+}
+
+/**
+ * 初回ログイン特典（追加回答券50枚）を冪等に付与する。
+ * 既に付与済みの場合は 0 を返す。
+ */
+export async function grantWelcomeBonusIfNeeded(
+  db: D1Database,
+  userId: string
+): Promise<number> {
+  // 1. 付与済みフラグをアトミックに 0 -> 1 へ更新できたか確認
+  const updateResult = await db
+    .prepare(
+      `UPDATE users
+       SET welcome_bonus_granted = 1
+       WHERE id = ?1 AND welcome_bonus_granted = 0`
+    )
+    .bind(userId)
+    .run();
+
+  const changes = updateResult.meta?.changes ?? 0;
+  if (changes === 0) {
+    return 0;
+  }
+
+  // 2. 追加回答券を加算（users.extra_credits カラム構成に合わせて調整）
+  await db
+    .prepare(
+      `UPDATE users
+       SET extra_credits = COALESCE(extra_credits, 0) + ?2
+       WHERE id = ?1`
+    )
+    .bind(userId, WELCOME_BONUS_CREDITS)
+    .run();
+
+  return WELCOME_BONUS_CREDITS;
 }
