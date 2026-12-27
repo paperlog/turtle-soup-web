@@ -16,7 +16,7 @@ export function openQuotaModal(params: {
     'position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;';
 
   const isLoginNeeded = params.reason === 'LOGIN_REQUIRED';
-  const title = isLoginNeeded ? '無料回答券（月15枚）に達しました' : '今月の回答券がなくなりました';
+  const title = isLoginNeeded ? '無料回答券（1日10枚）に達しました' : '本日の回答券がなくなりました';
   const description = isLoginNeeded
     ? `Googleログインすると無料回答券が1日20枚に増えます（追加回答券も利用可能）。${bonusNotice}`
     : `無料回答券残数: ${params.remainingFree} / 追加回答券残数: ${params.extraCredits}。150円で500枚パックを購入できます。`;
