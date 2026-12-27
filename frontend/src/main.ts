@@ -39,6 +39,11 @@ const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const MAX_CHARS = 120;
 const ANSWER_THRESHOLD = 0.78;
+const mobileMq = window.matchMedia('(max-width: 768px)');
+const questionForm = document.getElementById('question-form');
+const primaryPane = document.querySelector('.pane-primary');
+const sideColumn = document.querySelector('.side-column');
+const historyPane = document.querySelector('.pane-history');
 
 interface GameState {
   gameId: string;
@@ -616,3 +621,18 @@ const btnOpenSubmitModal = document.getElementById('btn-open-submit-modal') as H
 btnOpenSubmitModal?.addEventListener('click', () => {
   submitModal.open();
 });
+
+function syncQuestionFormPlacement(): void {
+  if (!questionForm || !primaryPane || !sideColumn || !historyPane) return;
+
+  if (mobileMq.matches) {
+    if (questionForm.parentElement !== sideColumn) {
+      sideColumn.insertBefore(questionForm, historyPane);
+    }
+  } else if (questionForm.parentElement !== primaryPane) {
+    primaryPane.appendChild(questionForm);
+  }
+}
+
+syncQuestionFormPlacement();
+mobileMq.addEventListener('change', syncQuestionFormPlacement);
