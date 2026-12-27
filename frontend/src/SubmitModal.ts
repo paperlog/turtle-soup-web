@@ -63,12 +63,17 @@ export class SubmitModal {
             <label><input type="radio" name="difficulty" value="上級"> 上級</label>
           </fieldset>
 
-          <fieldset>
-            <legend>自作・改変の申告および公開・配信利用の可否（必須）</legend>
-            <label><input type="radio" name="origin_policy" value="完全自作・配信/公開OK" required> 完全自作・配信/公開OK</label>
-            <label><input type="radio" name="origin_policy" value="改変あり・配信/公開OK"> 改変あり・配信/公開OK</label>
-            <label><input type="radio" name="origin_policy" value="配信のみOK（アーカイブ非公開希望）"> 配信のみOK（アーカイブ非公開希望）</label>
-          </fieldset>
+          <fieldset class="form-group">
+  	    <legend>問題の区分 <span class="required">必須</span></legend>
+  	    <label class="radio-label">
+    	      <input type="radio" name="originType" value="original" required />
+    	        完全自作
+  	    </label>
+  	    <label class="radio-label">
+    	      <input type="radio" name="originType" value="adapted" />
+    	        既存問題の改変・アレンジ（元ネタあり）
+  	    </label>
+	  </fieldset>
 
           <label>
             クレジット表記の有無（ハンドルネーム等）
@@ -79,6 +84,13 @@ export class SubmitModal {
             <input type="checkbox" name="not_plagiarism" required>
             既存書籍や他サイトからの転載ではありません
           </label>
+
+	  <div class="form-group consent-group">
+  	    <label class="checkbox-label">
+    	      <input type="checkbox" name="allowPublicAndStream" id="allow-public-stream" required />
+    	      この問題をアプリ上での公開・配信（動画化・生配信を含む）に利用することに同意します <span class="required">必須</span>
+  	    </label>
+	  </div>
 
           <label>
             その他
@@ -157,18 +169,29 @@ export class SubmitModal {
       }
 
       const fd = new FormData(this.form);
+      const originType = String(fd.get('originType') || '');
+      const allowPublic = fd.get('allowPublicAndStream') === 'on';
+
       const payload = {
         prompt: String(fd.get('prompt') || '').trim(),
         truth: String(fd.get('truth') || '').trim(),
         difficulty: String(fd.get('difficulty') || ''),
-        origin_policy: String(fd.get('origin_policy') || ''),
+        origin_policy: originType,
         credit: String(fd.get('credit') || '').trim(),
         not_plagiarism: fd.get('not_plagiarism') === 'on',
+        allow_public: allowPublic,
         notes: String(fd.get('notes') || '').trim(),
         client_hint: getClientHint(),
       };
 
-      if (!payload.prompt || !payload.truth || !payload.difficulty || !payload.origin_policy || !payload.not_plagiarism) {
+      if (
+        !payload.prompt ||
+        !payload.truth ||
+        !payload.difficulty ||
+        !payload.origin_policy ||
+        !payload.not_plagiarism ||
+        !payload.allow_public
+      ) {
         this.showError('必須項目と確認チェックを入力してください。');
         return;
       }
