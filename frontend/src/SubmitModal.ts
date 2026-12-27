@@ -199,14 +199,20 @@ export class SubmitModal {
       this.submitBtn.disabled = true;
       try {
         const res = await fetch(this.gasUrl, {
-	  mode: 'no-cors',
+          mode: 'no-cors',
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload),
         });
-        const json = (await res.json().catch(() => ({ ok: res.ok }))) as { ok?: boolean; error?: string };
-        if (!res.ok || json.ok === false) {
-          throw new Error(json.error || '送信に失敗しました。');
+
+        if (res.type !== 'opaque') {
+          const json = (await res.json().catch(() => ({ ok: res.ok }))) as {
+            ok?: boolean;
+            error?: string;
+          };
+          if (!res.ok || json.ok === false) {
+            throw new Error(json.error || '送信に失敗しました。');
+          }
         }
 
         sessionStorage.setItem(LAST_SENT_KEY, String(Date.now()));

@@ -138,15 +138,21 @@
   align-items: flex-start;
   gap: 8px;
   line-height: 1.5;
+  cursor: pointer;
 }
 
 .consent-group input[type="checkbox"] {
-  flex: 0 0 auto;
-  width: auto;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
   margin: 3px 0 0;
+  padding: 0;
+  flex: 0 0 16px;
 }
 
 .consent-group .required {
+  display: inline;
   white-space: nowrap;
-  margin-left: 4px;
+  margin-left: 6px;
 }
